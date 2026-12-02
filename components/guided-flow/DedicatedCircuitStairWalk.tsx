@@ -412,8 +412,11 @@ export default function DedicatedCircuitStairWalk({ storageKey, serviceSlug = "d
               onPositionChange={(target, value) => update({ [target === "panel" ? "panelPosition" : "outletPosition"]: String(value) })}
             />
           ) : null}
-          {mode.priceRange && site?.hostedSlug === DEDICATED_CIRCUIT_FOOTPRINT_SITE && screen.id === "measure" ? (
+          {site?.hostedSlug === DEDICATED_CIRCUIT_FOOTPRINT_SITE && screen.id === "measure"
+              && (mode.priceRange || (lowVoltageSlug && answers.openSpace !== "surface")) ? (
             <DedicatedCircuitFootprint
+              sourceLabel={stairWalkRouteCopy(mode).sourceShort}
+              destinationLabel={`New ${stairWalkRouteCopy(mode).target}`}
               onUseDistance={(feet) => update(screen.fields.some((field) => field.kind === "directDistance")
                 ? { directDistanceMethod: "feet", directDistanceFeet: String(feet) }
                 : { distanceMethod: "feet", distanceFeet: String(feet) })}

@@ -67,7 +67,11 @@ function PlacementMap({ outline, pin, label, onMove }: {
   );
 }
 
-export default function DedicatedCircuitFootprint({ onUseDistance }: { onUseDistance: (feet: number) => void }) {
+export default function DedicatedCircuitFootprint({ sourceLabel, destinationLabel, onUseDistance }: {
+  sourceLabel: string;
+  destinationLabel: string;
+  onUseDistance: (feet: number) => void;
+}) {
   const siteFetch = useSiteFetch();
   const [address, setAddress] = useState("");
   const [outline, setOutline] = useState<Point[] | null>(null);
@@ -119,9 +123,9 @@ export default function DedicatedCircuitFootprint({ onUseDistance }: { onUseDist
       {status === "unavailable" && <p role="status" className="mt-2 text-sm text-slate">We couldn’t confirm the outline. Use feet or steps below to continue.</p>}
       {outline && (
         <>
-          <p className="my-2 text-sm text-slate">Both views have north at the top. Tap or drag to place the panel and outlet.</p>
+          <p className="my-2 text-sm text-slate">Both views have north at the top. Tap or drag to place each marker.</p>
           <div className="grid gap-3 sm:grid-cols-2">
-            {(["Electrical panel", "New outlet"] as const).map((label, index) => (
+            {[sourceLabel, destinationLabel].map((label, index) => (
               <PlacementMap key={label} outline={outline} pin={pins[index]} label={label} onMove={(point) => {
                 if (insideOutline(point, outline)) setPins(([panel, outlet]) => index === 0 ? [point, outlet] : [panel, point]);
               }} />
