@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from "react";
 
 import type { AnswerOptionDTO } from "@/lib/flow-types";
 import StairWalkRouteDiagram from "./StairWalkRouteDiagram";
+import DedicatedCircuitFootprint from "./DedicatedCircuitFootprint";
+import { useSiteOptional } from "@/components/site/SiteContext";
+import { DEDICATED_CIRCUIT_FOOTPRINT_SITE } from "@/lib/electrical/dedicatedCircuitFootprintSite";
 import {
   SW_FEET_PER_STEP,
   pruneStairWalkAnswers,
@@ -267,6 +270,7 @@ function PartialFoundationField({ answers, field, mode, update }: { answers: SwA
 }
 
 export default function DedicatedCircuitStairWalk({ storageKey, serviceSlug = "dedicated-120v-circuit-outlet", options, onAnswer }: Props) {
+  const site = useSiteOptional();
   const lowVoltageSlug = serviceSlug === "new-ethernet-line" || serviceSlug === "new-coax-line" ? serviceSlug : null;
   // The two service families are disjoint. This typed view is only consumed
   // in the non-low-voltage branch below.
@@ -406,6 +410,13 @@ export default function DedicatedCircuitStairWalk({ storageKey, serviceSlug = "d
               mode={mode}
               interactive
               onPositionChange={(target, value) => update({ [target === "panel" ? "panelPosition" : "outletPosition"]: String(value) })}
+            />
+          ) : null}
+          {mode.priceRange && site?.hostedSlug === DEDICATED_CIRCUIT_FOOTPRINT_SITE && screen.id === "measure" ? (
+            <DedicatedCircuitFootprint
+              onUseDistance={(feet) => update(screen.fields.some((field) => field.kind === "directDistance")
+                ? { directDistanceMethod: "feet", directDistanceFeet: String(feet) }
+                : { distanceMethod: "feet", distanceFeet: String(feet) })}
             />
           ) : null}
           {screen.fields.map((field) =>
