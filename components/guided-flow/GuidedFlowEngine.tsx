@@ -1392,6 +1392,7 @@ export default function GuidedFlowEngine({ serviceSlug }: Props) {
     return withBack(
       <RerouteNotice
         serviceId={state.serviceId}
+        sourceSlug={flow.slug}
         reason={state.reason}
         autoContinue={isSingleChoiceEntryAlias(flow)}
         answers={answers}

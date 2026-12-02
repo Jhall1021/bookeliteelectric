@@ -34,6 +34,9 @@ import {
   consumeHandoffForTarget,
   buildTroubleshootingNote,
 } from "../lib/rerouteHandoff";
+import type { PrismaClient, RouteAction } from "@prisma/client";
+import { circuitPackageFor } from "../lib/electrical/circuitPackagePricing";
+import { outletQuestionsWithUnknownLoadEstimate, outletUnknownLoadHandoff } from "../lib/electrical/outletLoad";
 
 let pass = 0;
 let fail = 0;
@@ -146,5 +149,42 @@ function ok(label: string, condition: boolean, detail = "") {
   ok("a non-string customerNote is dropped rather than coerced", consumed.customerNote === "");
 }
 
-console.log(`\n${pass} passed, ${fail} failed\n`);
-if (fail > 0) process.exit(1);
+async function verifyUnknownLoadEstimate() {
+  const sourceSlug = "new-120v-outlet";
+  const targetSlug = "dedicated-120v-circuit-outlet";
+  const targetServiceId = "svc-new-dedicated-outlet";
+  const unknown = { value: "unsure", routeAction: "PHOTO_REVIEW" as RouteAction, rerouteServiceId: null,
+    disclaimer: "Send a photo", requiredPhotoLabels: ["Equipment label"], photoGroups: [], photosBlockBooking: true };
+  const everyday = { ...unknown, value: "everyday", routeAction: "CONTINUE" as RouteAction };
+  const questions = [{ key: "outlet_load_type", options: [unknown, everyday] }];
+  const service = { slug: sourceSlug, contractorId: "contractor-a", questions };
+  const db = (target: { id: string } | null) => ({ service: { findFirst: async () => target } }) as unknown as PrismaClient;
+  const pricedQuestions = await outletQuestionsWithUnknownLoadEstimate(db({ id: targetServiceId }), service);
+  const [estimated, unchanged] = pricedQuestions[0].options;
+  ok("only the unknown outlet load changes to the dedicated circuit reroute",
+    estimated.routeAction === "REROUTE_SERVICE" && estimated.rerouteServiceId === targetServiceId
+    && estimated.requiredPhotoLabels.length === 0 && unchanged === everyday);
+  ok("a storefront without the matching 20A walkthrough keeps the review option",
+    await outletQuestionsWithUnknownLoadEstimate(db(null), service) === questions);
+
+  const handoff = outletUnknownLoadHandoff(sourceSlug, targetSlug, { outlet_load_type: "unsure" });
+  const carried = consumeHandoffForTarget(serializeHandoff({ targetServiceId, ...handoff }), targetServiceId,
+    ["dedicated_equipment", "dedicated_amperage"]);
+  const measuredAnswers = { dedicated_route_access: "accessible", dedicated_distance: "30", dedicated_finish_ack: "accepted" };
+  const quote = circuitPackageFor(targetSlug, { ...measuredAnswers, ...carried.answers });
+  ok("the handoff selects the existing 20A package after the route is measured",
+    quote?.materialRoles.includes("BREAKER_SINGLE_POLE_20A") === true && quote.routeFeet === 30
+    && carried.customerNote.includes("Confirm requirements before installation"));
+  ok("unknown load supplies no route measurements and never pre-fills another destination or an ordinary load",
+    circuitPackageFor(targetSlug, carried.answers) === null
+    && outletUnknownLoadHandoff(sourceSlug, "ev-charger", { outlet_load_type: "unsure" }) === null
+    && outletUnknownLoadHandoff(sourceSlug, targetSlug, { outlet_load_type: "everyday" }) === null);
+}
+
+verifyUnknownLoadEstimate().then(() => {
+  console.log(`\n${pass} passed, ${fail} failed\n`);
+  if (fail > 0) process.exitCode = 1;
+}).catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

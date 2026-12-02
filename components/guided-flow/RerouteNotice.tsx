@@ -5,9 +5,11 @@ import { useRouter } from "next/navigation";
 import { useSiteFetch, useStorefrontBase } from "@/components/site/SiteContext";
 import { REROUTE_HANDOFF_KEY, serializeHandoff } from "@/lib/rerouteHandoff";
 import { INTERNAL_RECIPE_ONLY_SERVICE_SLUGS } from "@/lib/electrical/internalRecipeServices";
+import { OUTLET_20A_ESTIMATE_DISCLOSURE, outletUnknownLoadHandoff } from "@/lib/electrical/outletLoad";
 
 type Props = {
   serviceId: string;
+  sourceSlug: string;
   reason: string;
   /** Entry aliases are already the right customer-facing service; continue without a wrong-service interstitial. */
   autoContinue?: boolean;
@@ -47,7 +49,7 @@ export { REROUTE_HANDOFF_KEY };
  * unrelated service later in the session — reuse is right for THIS reroute
  * and wrong for anything else.
  */
-export default function RerouteNotice({ serviceId, reason, autoContinue = false, answers, entryServiceId, entryServiceSlug }: Props) {
+export default function RerouteNotice({ serviceId, sourceSlug, reason, autoContinue = false, answers, entryServiceId, entryServiceSlug }: Props) {
   // Storefront navigation carries the site slug. These were root paths,
   // working only because the legacy Elite redirects catch them.
   const base = useStorefrontBase();
@@ -61,8 +63,10 @@ export default function RerouteNotice({ serviceId, reason, autoContinue = false,
   } | null>(null);
 
   const carried = Object.keys(answers ?? {}).length;
+  const estimate = target && outletUnknownLoadHandoff(sourceSlug, target.slug, answers);
 
   function goTo(nextTarget: NonNullable<typeof target>) {
+    const estimateHandoff = outletUnknownLoadHandoff(sourceSlug, nextTarget.slug, answers);
     // Provenance travels independently of the answer carry above — written
     // whenever we have it, not gated on `carried > 0`, since a reroute with
     // zero prior answers should still forward where the customer entered.
@@ -73,7 +77,8 @@ export default function RerouteNotice({ serviceId, reason, autoContinue = false,
           REROUTE_HANDOFF_KEY,
           serializeHandoff({
             targetServiceId: serviceId,
-            answers,
+            answers: estimateHandoff?.answers ?? answers,
+            customerNote: estimateHandoff?.customerNote,
             // Sibling fields, not nested inside `answers` — never treated as
             // a homeowner answer by the target flow.
             entryServiceId: entryServiceId ?? undefined,
@@ -116,23 +121,25 @@ export default function RerouteNotice({ serviceId, reason, autoContinue = false,
   return (
     <div className="rounded-card border border-cardline bg-white p-8 text-center shadow-card">
       <h2 className="font-display text-xl font-bold text-navy">
-        Based on your answer, you actually need a different service
+        {estimate ? "Estimate a dedicated 20A circuit" : "Based on your answer, you actually need a different service"}
       </h2>
-      <p className="mt-2 text-sm text-slate">
-        You selected &ldquo;{reason}&rdquo; — that&rsquo;s handled by{" "}
-        {target ? target.name : "a different service"}
-        {/* Only promise the carry-over when there's something to carry.
-            Saying it with an empty answer map is the bug this replaced. */}
-        {carried > 0
-          ? ", so we'll bring your answers over and pick up where you left off."
-          : ", so we'll take you there."}
-      </p>
+      {estimate ? (
+        <p className="mt-2 text-sm text-slate">{OUTLET_20A_ESTIMATE_DISCLOSURE}</p>
+      ) : (
+        <p className="mt-2 text-sm text-slate">
+          You selected &ldquo;{reason}&rdquo; — that&rsquo;s handled by{" "}
+          {target ? target.name : "a different service"}
+          {carried > 0
+            ? ", so we'll bring your answers over and pick up where you left off."
+            : ", so we'll take you there."}
+        </p>
+      )}
       {target && (
         <button
           onClick={go}
           className="mt-6 rounded-pill bg-electric px-7 py-3 font-semibold text-white hover:bg-electric-hover"
         >
-          Continue to {target.name}
+          {estimate ? "Continue to measure" : `Continue to ${target.name}`}
         </button>
       )}
     </div>
