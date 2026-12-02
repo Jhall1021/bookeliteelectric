@@ -44,6 +44,7 @@ import {
   type OwnComponentMap,
 } from "./contractorComponents";
 import { findTroubleshootingService } from "./troubleshooting";
+import { outletQuestionsWithUnknownLoadEstimate } from "./electrical/outletLoad";
 import {
   disclaimerIsActive,
   disclaimerAccessClass,
@@ -258,6 +259,7 @@ export async function loadServiceForResolution(db: PrismaClient, serviceId: stri
 
   return {
     ...service,
+    questions: await outletQuestionsWithUnknownLoadEstimate(db, service),
     ownComponents,
     ownMaterialCosts,
     troubleshootingServiceId,

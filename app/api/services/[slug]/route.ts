@@ -3,6 +3,7 @@ import type { PrismaClient } from "@prisma/client";
 import { parseAccessSlot, PRIMARY_SLOT, orderAccessSlots } from "@/lib/accessSlots";
 import { prisma } from "@/lib/prisma";
 import type { ServiceFlowDTO } from "@/lib/flow-types";
+import { outletQuestionsWithUnknownLoadEstimate } from "@/lib/electrical/outletLoad";
 import { requireSiteFromRequest, withSite } from "@/lib/siteRouting";
 import {
   categoryIcon,
@@ -106,15 +107,13 @@ export async function GET(req: Request, { params }: { params: { slug: string } }
   if (!service) {
     return NextResponse.json({ error: "Service not found" }, { status: 404 });
   }
-
   // Names and availability for this contractor's whole catalog, so a quoted
   // reference in the copy can be told apart from a quoted phrase that is not
   // a service at all.
-  const catalogServices = await withSite(site, (db) =>
-    db.service.findMany({
-      select: { name: true, active: true, whileWeThereBasePrice: true },
-    })
-  );
+  const [questions, catalogServices] = await withSite(site, (db) => Promise.all([
+    outletQuestionsWithUnknownLoadEstimate(db, service),
+    db.service.findMany({ select: { name: true, active: true, whileWeThereBasePrice: true } }),
+  ]));
 
   // Tenant-rooted: ContractorComponent -> its canonical role, not the other
   // way round. A role missing from this map is one this contractor has never
@@ -240,7 +239,7 @@ export async function GET(req: Request, { params }: { params: { slug: string } }
           estimateApproved: service.estimateApprovedAt !== null,
         }
       : null,
-    questions: service.questions.map((q) => ({
+    questions: questions.map((q) => ({
       id: q.id,
       key: q.key,
       prompt: q.prompt,
