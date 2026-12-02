@@ -15,7 +15,7 @@ async function query<T>(endpoint: string, params: Record<string, string>): Promi
   }
 }
 
-export async function lookupPilotFootprint(address: string): Promise<number[][] | null> {
+export async function lookupDedicatedCircuitFootprint(address: string): Promise<[number, number][] | null> {
   const [street, city, state] = address.trim().split(/\s*,\s*/);
   if (!street || !city || !/^NJ(?:\s+\d{5})?$/i.test(state ?? "")) return null;
   const match = /^(\d+[A-Z]?)\s+([A-Z0-9 .'’-]+)\s+(AVE(?:NUE)?|ST(?:REET)?|RD|ROAD|DR(?:IVE)?|CT|COURT|LN|LANE|PL(?:ACE)?|BLVD|BOULEVARD|WAY)\.?$/i.exec(street);
@@ -44,5 +44,6 @@ export async function lookupPilotFootprint(address: string): Promise<number[][] 
   if (ring.some(point => point.length !== 2 || point.some(value => !Number.isFinite(value)))) return null;
   const left = Math.min(...ring.map(point => point[0]));
   const top = Math.max(...ring.map(point => point[1]));
+  if (ring.every(([x]) => x === left) || ring.every(([, y]) => y === top)) return null;
   return ring.map(([x, y]) => [x - left, top - y]);
 }
