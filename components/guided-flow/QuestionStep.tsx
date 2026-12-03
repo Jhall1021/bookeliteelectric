@@ -12,7 +12,7 @@ import { usePricingCopy } from "@/components/theme/StorefrontContext";
 import MeasurementGuide from "@/components/guided-flow/MeasurementGuide";
 import DedicatedCircuitStairWalk from "@/components/guided-flow/DedicatedCircuitStairWalk";
 import DedicatedCircuitDistanceModel from "@/components/guided-flow/DedicatedCircuitDistanceModel";
-import { RouteDiagramDevice } from "@/components/guided-flow/StairWalkRouteDiagram";
+import { DestinationDevice as RouteDiagramDevice } from "@/components/guided-flow/StairWalkRouteDiagram";
 import { doorwayAnswerKey, measurementCanCrossDoorway } from "@/lib/electrical/doorwayRouting";
 import {
   FINISHED_WALL_METHOD_DISCLOSURE,
