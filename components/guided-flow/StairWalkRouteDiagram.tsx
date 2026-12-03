@@ -23,7 +23,7 @@ const savedPosition = (value: string | undefined, fallback: number) => {
   return Number.isFinite(parsed) ? clampPosition(parsed) : fallback;
 };
 
-function DestinationDevice({ x, y, kind }: { x: number; y: number; kind: SwRouteKind }) {
+export function DestinationDevice({ x, y, kind }: { x: number; y: number; kind: SwRouteKind }) {
   return (
     <g aria-hidden="true">
       <rect x={x - 15} y={y - 23} width="30" height="46" rx="3" fill="#FFFFFF" stroke="#0D2B4D" strokeWidth="2.5" />
