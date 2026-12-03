@@ -73,6 +73,10 @@ for (const slug of ["new-ethernet-line", "new-coax-line"] as const) {
   assert.equal(result.answers[`${slug}_distance`], "35");
   assert.equal(result.answers[`${slug}_distance_doorway`], "1");
   assert.equal(lowVoltagePackage(slug, result.answers)?.routeFeet, 49);
+  const uncertain = complete({ ...finishedRoute, openSpace: "unsure" }, slug);
+  assert.equal(uncertain.answers[`${slug}_route_access`], "unsure");
+  assert.equal(uncertain.answers[`${slug}_distance`], "35");
+  assert.equal(uncertain.answers[`${slug}_distance_doorway`], "1");
 }
 
 const partialOpen = complete({

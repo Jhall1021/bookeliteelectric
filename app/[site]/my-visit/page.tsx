@@ -23,7 +23,7 @@ type LineItemGroup = {
   totalPriceCents: number;
   /** True while the office is still pricing this one. */
   awaitingQuote: boolean;
-  /** The stored number is the conservative finished-route endpoint. */
+  /** The stored number is the highest priced outcome of an estimate. */
   priceIsMaximum: boolean;
   /** The running total where the flow stopped — a floor, not an estimate. */
   floorPriceCents: number | null;
@@ -230,7 +230,7 @@ export default function MyVisitPage() {
                     ) : li.priceIsMaximum ? (
                       <>
                         <span className="block">Up to {formatCents(li.totalPriceCents)}</span>
-                        <span className="block text-xs font-normal text-slate">finished-route maximum</span>
+                        <span className="block text-xs font-normal text-slate">Estimate maximum</span>
                       </>
                     ) : formatCents(li.totalPriceCents)}
                   </div>

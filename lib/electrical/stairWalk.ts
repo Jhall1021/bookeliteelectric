@@ -45,7 +45,7 @@ export type SwAnswers = Partial<{
   halfFlights: string;
   direction: "up" | "down" | "basement";
   doorways: string;
-  openSpace: "below" | "attic" | "garage" | "surface" | "neither";
+  openSpace: "below" | "attic" | "garage" | "surface" | "neither" | "unsure";
   belowCoverage: "all" | "partial";
   belowPosition: "panel" | "middle" | "outlet";
   belowFeet: string;
@@ -152,7 +152,10 @@ export function stairWalkSpaceOptions(a: SwAnswers, mode: SwMode = {}): SwOption
   }
   if (outletCouldBeTop) options.push({ value: "attic", label: `Attic right above the ${stairWalkRouteCopy(mode).target}`, detail: "With a hatch or pull-down stairs you can get through" });
   if (lowVoltageMode(mode)) options.push({ value: "surface", label: "Visible along the baseboard", detail: `Fastened neatly from the ${stairWalkRouteCopy(mode).source} to the new wall plate` });
-  if (options.length) options.push({ value: "neither", label: "Neither, or I’m not sure" });
+  if (options.length) {
+    if (lowVoltageMode(mode)) options.push({ value: "neither", label: "No open space" }, { value: "unsure", label: "I’m not sure" });
+    else options.push({ value: "neither", label: "Neither, or I’m not sure" });
+  }
   return options;
 }
 
@@ -312,7 +315,9 @@ export function stairWalkScreens(a: SwAnswers, mode: SwMode = {}): SwScreen[] {
     screens.push({
       id: "space",
       title: `Can the ${copy.cable} travel through an open space?`,
-      help: "Pick one only if it’s really there. If it covers only part of the way, you’ll mark that next. Not sure? Choose the last option and we’ll price the harder path.",
+      help: lowVoltageMode(mode)
+        ? "If you’re unsure about open access, we’ll estimate the same measured run through open and finished space."
+        : "Pick one only if it’s really there. If it covers only part of the way, you’ll mark that next. Not sure? Choose the last option and we’ll price the harder path.",
       fields: [{ key: "openSpace", kind: "choice", options: spaceOptions }],
     });
   }

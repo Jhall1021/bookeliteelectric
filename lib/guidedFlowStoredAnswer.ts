@@ -1,5 +1,6 @@
 import type { AnswerOptionDTO, QuestionDTO } from "./flow-types";
 import { selectNumericOption } from "./numericRouteRanges";
+import { legacyLowVoltageDistanceBand } from "./electrical/lowVoltageDistance";
 
 /**
  * Resolve a previously stored Guided Flow answer back to the option whose
@@ -25,7 +26,10 @@ export function optionForStoredGuidedFlowAnswer(
     return choice.kind === "option" ? { ...choice.option, value: String(raw).trim() } : null;
   }
 
-  return question.options.find((option) => option.value === raw) ?? null;
+  const band = legacyLowVoltageDistanceBand(question.key, raw);
+  return question.options.find((option) => option.value === raw)
+    ?? question.options.find((option) => option.value === band)
+    ?? null;
 }
 
 /**

@@ -45,6 +45,7 @@ import {
 } from "./contractorComponents";
 import { findTroubleshootingService } from "./troubleshooting";
 import { outletQuestionsWithUnknownLoadEstimate } from "./electrical/outletLoad";
+import { LEGACY_ETHERNET_FINISHED_COMPONENT, legacyLowVoltageDistanceBand } from "./electrical/lowVoltageDistance";
 import {
   disclaimerIsActive,
   disclaimerAccessClass,
@@ -473,7 +474,8 @@ export function resolveRoute(
     } else if (current.inputType === "TEXT") {
       option = current.options[0];
     } else {
-      option = current.options.find((o) => o.value === given);
+      const band = legacyLowVoltageDistanceBand(current.key, given);
+      option = current.options.find((o) => o.value === given) ?? current.options.find((o) => o.value === band);
     }
 
     const exposedRoute = lowVoltageExposedRouteKeys(service.slug);
@@ -886,7 +888,10 @@ export function resolveRoute(
     service.pricingMethod === "DERIVED_RESOLVED_SCOPE" &&
     config.components.length > 0 &&
     config.components.every((component) =>
-      routingV2LaborAuthority(component.key)?.runtimeUsesAtomicDecision === true);
+      routingV2LaborAuthority(component.key)?.runtimeUsesAtomicDecision === true
+      // Older Ethernet trees attach this scope marker instead of the newer
+      // measured package's operations. The approved package prices its labor.
+      || (service.slug === "new-ethernet-line" && component.key === LEGACY_ETHERNET_FINISHED_COMPONENT));
   if (mixedRouteHasFinishedSection(answers) && !disclaimers.includes(FINISHED_WALL_METHOD_DISCLOSURE)) {
     disclaimers.push(FINISHED_WALL_METHOD_DISCLOSURE);
   }

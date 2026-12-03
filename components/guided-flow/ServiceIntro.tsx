@@ -25,6 +25,7 @@ type Props = {
   directBook: boolean;
   /** At least one honest route ends somewhere other than a price here. */
   mayNotQualify?: boolean;
+  offersConditionalEstimate?: boolean;
   /** Overrides the button wording. See Service.ctaLabel. */
   ctaLabel?: string | null;
   // Service-level caveat. Normally shown by PriceConfirmationCard, but a
@@ -72,6 +73,7 @@ export default function ServiceIntro({
   serviceSlug,
   directBook,
   mayNotQualify,
+  offersConditionalEstimate,
   ctaLabel,
   disclaimer,
   isAddOn,
@@ -161,7 +163,9 @@ export default function ServiceIntro({
             this promise. */}
         {!directBook && !isAddOn && (
           <p className="mt-2 text-sm text-slate">
-            {mayNotQualify ? pcopy.qualifyLeadMayReview : pcopy.qualifyLeadAlwaysPrices}
+            {offersConditionalEstimate
+              ? "Answer a few questions to see a price. If a detail is uncertain, we’ll show a range when we can price the possible outcomes."
+              : mayNotQualify ? pcopy.qualifyLeadMayReview : pcopy.qualifyLeadAlwaysPrices}
           </p>
         )}
 
@@ -204,7 +208,9 @@ export default function ServiceIntro({
         </button>
 
         {!directBook && !isAddOn && (
-          <p className="mt-3 text-xs text-slate">{pcopy.qualifyTrustLine}</p>
+          <p className="mt-3 text-xs text-slate">{offersConditionalEstimate
+            ? "We’ll confirm the final price with you before starting any work booked from an estimate."
+            : pcopy.qualifyTrustLine}</p>
         )}
 
         <p className="mt-4 text-xs text-slate">

@@ -30,10 +30,13 @@ import { fixtureHeightLaborMultiplier } from "../pricing";
 import { fanControlNeedsNewSwitchLeg, fanSwitchLegComponentKey } from "./ceilingFanControl";
 import { DOORWAY_DETOUR_FEET, measuredLegHasDoorway } from "./doorwayRouting";
 import { outletEndpointMaterialRole } from "./outletLoad";
+import { LEGACY_ETHERNET_FINISHED_COMPONENT } from "./lowVoltageDistance";
+import { planConditionalEstimate, requestsConditionalEstimate, type ConditionalEstimate } from "../conditionalEstimate";
 
 type Resolved = ReturnType<typeof resolveRoute>;
 
 export type DerivedVerdict = Resolved & {
+  conditionalEstimate?: ConditionalEstimate;
   /** Present on a derived PRICED verdict — recorded on the booked line. */
   derivedBasisFingerprint?: string;
   derivedMaterialCostCents?: number;
@@ -93,6 +96,48 @@ export function normalizeSelectedComponents(
 }
 
 export async function resolveRouteWithDerivedPricing(
+  db: PrismaClient,
+  service: Parameters<typeof resolveRoute>[0],
+  answers: Record<string, string>,
+  isPrimary: boolean,
+  settings: Parameters<typeof resolveRoute>[3],
+  routeShape?: { routeFeet: number; turnCount: number },
+): Promise<DerivedVerdict> {
+  if (!requestsConditionalEstimate(answers)) {
+    return resolveSingleRoutePrice(db, service, answers, isPrimary, settings, routeShape);
+  }
+
+  const plan = planConditionalEstimate(service, answers);
+  const unavailable = { status: "INVALID", reason: "One or more outcomes could not be priced as part of this estimate." } as const;
+  if (plan.kind !== "COMPLETE") return unavailable;
+  const contractor = await db.contractor.findUnique({ where: { id: service.contractorId }, select: { pricingStrategy: true } });
+  if (contractor?.pricingStrategy !== "FLAT_RATE") return unavailable;
+
+  const results = await Promise.all(plan.scenarios.map(async (scenario) => ({
+    label: scenario.label,
+    verdict: await resolveSingleRoutePrice(db, service, scenario.answers, isPrimary, settings),
+  })));
+  const priced = results.flatMap(({ label, verdict }) => verdict.status === "PRICED"
+    ? [{ label, verdict }]
+    : []);
+  if (priced.length !== results.length) return results.find(({ verdict }) => verdict.status === "REVIEW")?.verdict ?? unavailable;
+
+  priced.sort((a, b) => a.verdict.priceCents - b.verdict.priceCents);
+  const low = priced[0];
+  const high = priced[priced.length - 1];
+  const labelsAtPrice = (cents: number) => [...new Set(priced.filter(({ verdict }) => verdict.priceCents === cents).map(({ label }) => label))];
+  return {
+    ...high.verdict,
+    conditionalEstimate: {
+      question: plan.question,
+      low: { label: labelsAtPrice(low.verdict.priceCents).join(" / "), priceCents: low.verdict.priceCents },
+      high: { label: labelsAtPrice(high.verdict.priceCents).join(" / "), priceCents: high.verdict.priceCents },
+      disclosures: [...new Set(priced.flatMap(({ verdict }) => verdict.disclaimers ?? []))],
+    },
+  };
+}
+
+async function resolveSingleRoutePrice(
   db: PrismaClient,
   service: Parameters<typeof resolveRoute>[0],
   answers: Record<string, string>,
@@ -172,6 +217,9 @@ export async function resolveRouteWithDerivedPricing(
         floorPriceCents: null,
         derivedRefusalCode: circuit.code,
       } as DerivedVerdict;
+    }
+    if (svc.slug === "new-ethernet-line" && r.config.components.some((component: { key: string }) => component.key === LEGACY_ETHERNET_FINISHED_COMPONENT)) {
+      return { ...r, reason: "This Ethernet route is outside the measured pricing package", floorPriceCents: null } as DerivedVerdict;
     }
   }
 
