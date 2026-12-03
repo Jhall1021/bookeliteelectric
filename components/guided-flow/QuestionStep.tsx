@@ -12,6 +12,7 @@ import { usePricingCopy } from "@/components/theme/StorefrontContext";
 import MeasurementGuide from "@/components/guided-flow/MeasurementGuide";
 import DedicatedCircuitStairWalk from "@/components/guided-flow/DedicatedCircuitStairWalk";
 import DedicatedCircuitDistanceModel from "@/components/guided-flow/DedicatedCircuitDistanceModel";
+import { RouteDiagramDevice } from "@/components/guided-flow/StairWalkRouteDiagram";
 import { doorwayAnswerKey, measurementCanCrossDoorway } from "@/lib/electrical/doorwayRouting";
 import {
   FINISHED_WALL_METHOD_DISCLOSURE,
@@ -51,6 +52,30 @@ const ROUTE_ACCESS_QUESTION_KEYS = new Set([
 ]);
 
 const initialRouteSections = (access: RouteAccess): RouteSection[] => [{ id: 1, feet: "", access, doorways: 0 }];
+
+function BackToBackOutletDiagram() {
+  return (
+    <svg
+      viewBox="0 0 360 136"
+      role="img"
+      aria-label="An existing outlet and the new outlet at the same height on opposite sides of one wall, connected by a short blue line through the wall."
+      className="mt-5 w-full max-w-lg rounded-card border border-cardline bg-warmwhite"
+    >
+      <path d="M20 106H340" fill="none" stroke="#94A3B8" strokeWidth="2" />
+      <rect x="155" y="16" width="50" height="90" rx="3" fill="#EDF2F7" stroke="#94A3B8" strokeWidth="2" />
+      <path d="M163 17V105M197 17V105" fill="none" stroke="#CBD5E1" strokeWidth="2" />
+      <path d="M140 67H220" fill="none" stroke="#FFF" strokeWidth="10" />
+      <path d="M140 67H220" fill="none" stroke="#1688F8" strokeWidth="5" />
+      <RouteDiagramDevice x={140} y={67} kind="dedicated" />
+      <RouteDiagramDevice x={220} y={67} kind="dedicated" />
+      <g aria-hidden="true" fill="#0D2B4D" fontSize="13" fontWeight="700">
+        <text x="115" y="71" textAnchor="end">Existing outlet</text>
+        <text x="245" y="71">New outlet</text>
+        <text x="180" y="125" textAnchor="middle">Shared wall</text>
+      </g>
+    </svg>
+  );
+}
 
 type Props = {
   question: QuestionDTO;
@@ -168,8 +193,20 @@ export default function QuestionStep({ question, answers, accessBySlot, isAddOn,
     : authoredHelpText);
   const extraHelp = applicableHelp.filter((h) => !h.replaces);
   const isRouteAccessQuestion = ROUTE_ACCESS_QUESTION_KEYS.has(question.key);
-  const displayedPrompt = isRouteAccessQuestion ? "Where will the wire run first?" : question.prompt;
-  const displayedHelp = isRouteAccessQuestion
+  const isNewOutlet = serviceSlug === "new-120v-outlet";
+  const isBackToBackOutlet = isNewOutlet && question.key === "concealed_back_to_back";
+  const asksAboutOtherOutletObstacles = isNewOutlet && question.key === "concealed_route_obstacles";
+  const displayedOptions = asksAboutOtherOutletObstacles
+    ? question.options.filter(({ value }) => value !== "doorway" && value !== "window")
+    : question.options;
+  const displayedPrompt = isBackToBackOutlet
+    ? "Is there an outlet on the other side of the wall, right behind where you want the new outlet?"
+    : asksAboutOtherOutletObstacles ? "Is anything else in the way along the wall?"
+    : isRouteAccessQuestion ? "Where will the wire run first?" : question.prompt;
+  const displayedHelp = isBackToBackOutlet
+    ? "Check the room on the other side of the wall at the same height as the new outlet."
+    : asksAboutOtherOutletObstacles ? "Look for things like built-ins, a fireplace, or a section with a different wall finish."
+    : isRouteAccessQuestion
     ? serviceSlug === "dedicated-120v-circuit-outlet"
       ? "Start with the room or hallway where the electrical panel is located. You can add a different type of space on the next screen."
       : serviceSlug === "new-coax-line" || serviceSlug === "new-ethernet-line"
@@ -249,11 +286,11 @@ export default function QuestionStep({ question, answers, accessBySlot, isAddOn,
               ? routeDoorwayCount > 0 ? String(routeDoorwayCount) : "no"
               : doorwayChecked ? "yes" : "no"
             : null,
-          ...(question.key === "concealed_route_feet" && collectsDoorway && doorwayChecked
-            ? { concealed_route_obstacles: "doorway" }
-            : question.key === "concealed_route_feet"
-              ? { concealed_route_obstacles: null }
-              : {}),
+          // Add an Outlet records the doorway with the measurement. The next
+          // answer is reserved for any other obstacle, including on re-entry.
+          ...(question.key === "concealed_route_feet" ? {
+            concealed_route_obstacles: !isNewOutlet && collectsDoorway && doorwayChecked ? "doorway" : null,
+          } : {}),
           ...(usesRouteSections ? {
             [routeSectionsAnswerKey(question.key)]: JSON.stringify(routeSections.map((section) => ({
               id: section.id,
@@ -384,6 +421,8 @@ export default function QuestionStep({ question, answers, accessBySlot, isAddOn,
         </p>
       ))}
 
+      {isBackToBackOutlet && <BackToBackOutletDiagram />}
+
       {isWiringMethodComparisonQuestion(question.key) && (
         <div className="mt-5 overflow-hidden rounded-card border border-cardline bg-warmwhite">
           <Image
@@ -398,7 +437,7 @@ export default function QuestionStep({ question, answers, accessBySlot, isAddOn,
       )}
 
       <div className={`mt-6 grid gap-3 ${isRouteAccessQuestion ? "sm:grid-cols-1" : "sm:grid-cols-2"}`}>
-        {question.options.map((option) => {
+        {displayedOptions.map((option) => {
           const delta = answerPriceDelta(
             { ...option, referencedServicePriceCents: resolveReferencedServicePriceCents(option, isAddOn) },
             answers,
@@ -419,7 +458,9 @@ export default function QuestionStep({ question, answers, accessBySlot, isAddOn,
           // does not mean the selected route has no additional cost.
           const derivedScope = pricingMethod === "DERIVED_RESOLVED_SCOPE";
           const showsFree = !derivedScope && settles && delta.cents === 0;
-          const routeOptionTitle = !isRouteAccessQuestion
+          const routeOptionTitle = asksAboutOtherOutletObstacles && option.value === "clear"
+            ? "Nothing else in the way"
+            : !isRouteAccessQuestion
             ? option.label
             : option.accessClassification === "ACCESSIBLE"
               ? "Open space"

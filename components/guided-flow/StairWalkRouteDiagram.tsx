@@ -23,7 +23,7 @@ const savedPosition = (value: string | undefined, fallback: number) => {
   return Number.isFinite(parsed) ? clampPosition(parsed) : fallback;
 };
 
-function DestinationDevice({ x, y, kind }: { x: number; y: number; kind: SwRouteKind }) {
+export function RouteDiagramDevice({ x, y, kind }: { x: number; y: number; kind: SwRouteKind }) {
   return (
     <g aria-hidden="true">
       <rect x={x - 15} y={y - 23} width="30" height="46" rx="3" fill="#FFFFFF" stroke="#0D2B4D" strokeWidth="2.5" />
@@ -201,7 +201,7 @@ export default function StairWalkRouteDiagram({ answers, mode = {}, interactive 
 
         <g role={interactive ? "slider" : undefined} tabIndex={interactive ? 0 : undefined} aria-label={interactive ? `${copy.target} horizontal position` : undefined} aria-orientation={interactive ? "horizontal" : undefined} aria-valuemin={interactive ? POSITION_BOUNDS.minimum : undefined} aria-valuemax={interactive ? POSITION_BOUNDS.maximum : undefined} aria-valuenow={interactive ? Math.round(outletX) : undefined} onPointerDown={pointerDown("outlet")} onPointerMove={pointerMove("outlet")} onPointerUp={pointerDone} onPointerCancel={pointerDone} onKeyDown={keyDown("outlet")} style={interactive ? { cursor: "ew-resize", touchAction: "none" } : undefined}>
           {interactive ? <circle cx={outletX} cy={outletY} r="34" fill="transparent" /> : null}
-          <DestinationDevice x={outletX} y={outletY} kind={mode.routeKind ?? "dedicated"} />
+          <RouteDiagramDevice x={outletX} y={outletY} kind={mode.routeKind ?? "dedicated"} />
           {interactive ? <path d={`M${outletX - 30} ${outletY}h8m-4-4-4 4 4 4M${outletX + 30} ${outletY}h-8m4-4 4 4-4 4`} fill="none" stroke="#1688F8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /> : null}
         </g>
         <text x={outletX} y={outletY - 32} textAnchor="middle" fill="#0D2B4D" fontSize="10" fontWeight="700">{model.outletLabel.toUpperCase()}</text>
