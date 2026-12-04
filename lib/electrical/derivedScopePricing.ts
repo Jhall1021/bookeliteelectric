@@ -95,6 +95,7 @@ export type DerivedScopeInput = {
   currentBasisFingerprint: string;
   /** Route-specific labor adjustment, such as fixture working height. */
   laborMultiplier?: number;
+  additionalLaborHours?: number;
 };
 
 /** The package-aware cost. Purchase requirements only — never physical totals. */
@@ -162,6 +163,7 @@ export function priceDerivedScope(input: DerivedScopeInput): DerivedScopeResult 
     );
   }
   laborHours *= input.laborMultiplier ?? 1;
+  laborHours += input.additionalLaborHours ?? 0;
 
   // The crew the price assumes. Derived pricing has no crew-selection input yet,
   // so this is the one-crew behavior compute() has always been given here —

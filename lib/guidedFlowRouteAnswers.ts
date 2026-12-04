@@ -1,6 +1,7 @@
 import { doorwayAnswerKey } from "./electrical/doorwayRouting";
 import { DEDICATED_HOME_ANSWER_KEYS } from "./electrical/dedicatedHomeProfile";
 import { STAIR_WALK_ROUTE_ANSWER_KEYS } from "./electrical/stairWalk";
+import { TILE_OUTLET_OPENINGS } from "./electrical/tileOutletLabor";
 import {
   routeEndExteriorAnswerKey, routeExteriorAnswerKey, routeSectionsAnswerKey, routeStartExteriorAnswerKey,
 } from "./electrical/mixedRouteSections";
@@ -15,5 +16,6 @@ export function replaySupplementalAnswerKeys(question: { key: string }): readonl
     keys.push(routeSectionsAnswerKey(key), routeExteriorAnswerKey(key), routeStartExteriorAnswerKey(key), routeEndExteriorAnswerKey(key));
   }
   if (key === "concealed_route_feet") keys.push("concealed_route_obstacles");
+  if (key === "accessible_route_feet") keys.push(TILE_OUTLET_OPENINGS);
   return keys;
 }

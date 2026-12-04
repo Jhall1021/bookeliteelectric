@@ -1,4 +1,5 @@
 import type { LaborCalibrationGroup, LaborOperation, LaborRecipe } from "../laborOperations";
+import { TILE_OUTLET_TASKS } from "./tileOutletLabor";
 
 const partial = (observationId: string, note: string) => ({ observationId, scope: "PARTIAL" as const, note });
 const direct = (observationId: string, materialSystem: string, normalizedLaborHours: number, normalizedUnit: "each" | "ft", note: string) => ({
@@ -7,6 +8,12 @@ const direct = (observationId: string, materialSystem: string, normalizedLaborHo
 
 /** First physical-operation family: branch wiring and recessed lighting. */
 export const ELECTRICAL_ATOMIC_LABOR_OPERATIONS: LaborOperation[] = [
+  ...TILE_OUTLET_TASKS.map((task): LaborOperation => ({
+    key: task.key, trade: "electrical", name: task.name, unit: "each",
+    includes: task.per === "opening" ? "Cut the tile layer for one standard outlet-box opening." : "One allowance for the tile work on this job.",
+    excludes: "Ordinary box installation, cable routing, tile repair and replacement.",
+    referenceLaborHours: null, referenceStatus: "NONE", evidence: [],
+  })),
   {
     key: "ELEC_ROUTE_LAYOUT_SETUP", trade: "electrical", name: "Lay out a branch-wiring route", unit: "each",
     includes: "Inspect source and destination, select the physical route, lay out openings and crossings.",

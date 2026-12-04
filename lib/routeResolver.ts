@@ -45,6 +45,7 @@ import {
 } from "./contractorComponents";
 import { findTroubleshootingService } from "./troubleshooting";
 import { outletQuestionsWithUnknownLoadEstimate } from "./electrical/outletLoad";
+import { outletQuestionsWithTileChoice } from "./electrical/tileOutletLabor";
 import { LEGACY_ETHERNET_FINISHED_COMPONENT, legacyLowVoltageDistanceBand } from "./electrical/lowVoltageDistance";
 import {
   disclaimerIsActive,
@@ -260,7 +261,7 @@ export async function loadServiceForResolution(db: PrismaClient, serviceId: stri
 
   return {
     ...service,
-    questions: await outletQuestionsWithUnknownLoadEstimate(db, service),
+    questions: outletQuestionsWithTileChoice(service.slug, await outletQuestionsWithUnknownLoadEstimate(db, service)),
     ownComponents,
     ownMaterialCosts,
     troubleshootingServiceId,

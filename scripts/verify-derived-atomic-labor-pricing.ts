@@ -39,6 +39,12 @@ const common = {
 const priced = priceDerivedScope({ ...common, atomicLabor: { kind: "READY", hours: 2.5 } });
 ok(priced.kind === "PRICED" && priced.laborHours === 2.5, "atomic labor prices a derived scope without ContractorComponent hours");
 
+const tile = priceDerivedScope({ ...common, atomicLabor: { kind: "READY", hours: 2.5 }, additionalLaborHours: 20 / 60 });
+ok(priced.kind === "PRICED" && tile.kind === "PRICED"
+  && Math.round(tile.laborHours * 60) === 170
+  && tile.totalCents - priced.totalCents === 6700,
+"tile labor enters the normal hourly formula and rounding before the estimate is shown");
+
 const missing = priceDerivedScope({
   ...common,
   atomicLabor: { kind: "INCOMPLETE", missingOperations: ["ELEC_SURFACE_RACEWAY_SUPPORT"], missingQuantities: [], invalidConditions: [] },

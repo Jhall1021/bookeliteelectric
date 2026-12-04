@@ -2,6 +2,7 @@ import { parseAccessSlot, PRIMARY_SLOT, type AccessBySlot } from "./accessSlots"
 import { selectNumericOption, type NumericQuestion, type RangeOption } from "./numericRouteRanges";
 import { replaySupplementalAnswerKeys } from "./guidedFlowRouteAnswers";
 import { legacyLowVoltageDistanceBand } from "./electrical/lowVoltageDistance";
+import { TILE_OUTLET_SURFACE, isTileOutletEstimateSurface } from "./electrical/tileOutletLabor";
 
 export const CONDITIONAL_ESTIMATE_KEY = "conditional_estimate_question";
 
@@ -14,9 +15,10 @@ type Option = RangeOption & {
   accessSlot?: string | null;
 };
 type Question = NumericQuestion & { id: string; prompt: string; inputType: string; options: readonly Option[] };
-type Service<Q extends Question> = { slug: string; bookingType: string; questions: readonly Q[] };
+type Service<Q extends Question> = { slug: string; bookingType: string; pricingMethod?: string; questions: readonly Q[] };
 
-type Scenario = { label: string; overrides: Answers };
+type Scenario = { label: string; overrides: Answers; tileCleanup?: "low" | "high" };
+type CompletedScenario = { label: string; answers: Answers; tileCleanup?: Scenario["tileCleanup"] };
 export type EstimateCondition = { label: string; priceCents: number };
 export type ConditionalEstimate = { question: string; low: EstimateCondition; high: EstimateCondition; disclosures: string[] };
 
@@ -52,7 +54,8 @@ function walk<Q extends Question>(service: Service<Q>, answers: Answers, stopBef
     if (answer === undefined) return { kind: "QUESTION" as const, question, accessBySlot };
     const option = selectedOption(question, answer);
     if (!option) break;
-    if (!stopBefore && UNKNOWN.test(answer)) return { kind: "UNKNOWN" as const, question };
+    if (!stopBefore && (UNKNOWN.test(answer)
+      || (question.key === TILE_OUTLET_SURFACE && scenariosFor(service, question, answer).length > 0))) return { kind: "UNKNOWN" as const, question };
     if (!canContinueOrPrice(option)) break;
     consumedKeys.add(question.key);
     for (const key of replaySupplementalAnswerKeys(question)) consumedKeys.add(key);
@@ -66,6 +69,18 @@ function walk<Q extends Question>(service: Service<Q>, answers: Answers, stopBef
 }
 
 function scenariosFor<Q extends Question>(service: Service<Q>, question: Q, value: string): Scenario[] {
+  if (service.slug === "new-120v-outlet" && service.pricingMethod === "DERIVED_RESOLVED_SCOPE"
+    && question.key === TILE_OUTLET_SURFACE && isTileOutletEstimateSurface(value)
+    && question.options.some((option) => option.value === value && option.routeAction === "PHOTO_REVIEW")
+    && offers(question, "drywall")) {
+    const overrides = { [TILE_OUTLET_SURFACE]: "drywall" };
+    return [
+      value === "tile"
+        ? { label: "Tile cutting with a shorter cleanup", overrides, tileCleanup: "low" }
+        : { label: "A standard outlet opening can be cut", overrides },
+      { label: value === "tile" ? "Tile cutting with a longer cleanup" : "The opening requires cutting tile", overrides, tileCleanup: "high" },
+    ];
+  }
   const unknown = question.options.find((option) => option.value === value);
   if (question.inputType !== "SINGLE_SELECT" || !UNKNOWN.test(value) || !unknown
     || unknown.routeAction.startsWith("REROUTE_")) return [];
@@ -117,7 +132,7 @@ export function requestsConditionalEstimate(answers: Record<string, string | nul
 
 export function planConditionalEstimate<Q extends Question>(service: Service<Q>, answers: Answers):
   | { kind: "QUESTION"; question: Q; accessBySlot: AccessBySlot; label: string }
-  | { kind: "COMPLETE"; question: string; scenarios: { label: string; answers: Answers }[] }
+  | { kind: "COMPLETE"; question: string; scenarios: CompletedScenario[] }
   | { kind: "UNAVAILABLE" } {
   const key = answers[CONDITIONAL_ESTIMATE_KEY];
   if (!canStartConditionalEstimate(service, key, answers[key])) return { kind: "UNAVAILABLE" };
@@ -125,7 +140,7 @@ export function planConditionalEstimate<Q extends Question>(service: Service<Q>,
   const root = walk(service, shared, key);
   if (root.kind !== "TARGET") return { kind: "UNAVAILABLE" };
   const scenarios = scenariosFor(service, root.question, shared[key]);
-  const completed: { label: string; answers: Answers }[] = [];
+  const completed: CompletedScenario[] = [];
   for (const [index, scenario] of scenarios.entries()) {
     const routeAnswers = { ...shared, ...scenario.overrides };
     if (service.slug === "new-120v-outlet") {
@@ -138,7 +153,12 @@ export function planConditionalEstimate<Q extends Question>(service: Service<Q>,
       }
     }
     const result = walk(service, routeAnswers);
-    if (result.kind === "QUESTION") return { ...result, label: scenario.label };
+    if (result.kind === "QUESTION") {
+      return {
+        ...result,
+        label: key === TILE_OUTLET_SURFACE ? "Use the same route measurement for both prices." : scenario.label,
+      };
+    }
     if (result.kind === "UNKNOWN") {
       const branches = scenariosFor(service, result.question, routeAnswers[result.question.key]);
       const pending = scenarios.length - index - 1;
@@ -146,13 +166,14 @@ export function planConditionalEstimate<Q extends Question>(service: Service<Q>,
       scenarios.push(...branches.map((branch) => ({
         label: `${scenario.label} ${branch.label}`,
         overrides: { ...scenario.overrides, ...branch.overrides },
+        tileCleanup: branch.tileCleanup ?? scenario.tileCleanup,
       })));
       continue;
     }
     if (result.kind !== "COMPLETE") return { kind: "UNAVAILABLE" };
     // Keep the measurement and supplements for this path only. Otherwise a
     // doorway measured for the finished route can leak into the open route.
-    completed.push({ label: scenario.label, answers: Object.fromEntries(
+    completed.push({ label: scenario.label, tileCleanup: scenario.tileCleanup, answers: Object.fromEntries(
       Object.entries(routeAnswers).filter(([answerKey]) => result.consumedKeys.has(answerKey)),
     ) });
   }

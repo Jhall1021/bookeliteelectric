@@ -382,6 +382,7 @@ export async function loadAndPriceDerivedScope(
     routeFeet: number;
     turnCount: number;
     laborMultiplier?: number;
+    additionalLaborHours?: number;
     outletMaterialRole?: OutletEndpointMaterialRole;
     context: PricingContext;
     service: {
@@ -447,6 +448,7 @@ export async function loadAndPriceDerivedScope(
     approval,
     currentBasisFingerprint,
     laborMultiplier: args.laborMultiplier,
+    additionalLaborHours: args.additionalLaborHours,
   });
 
   // The fingerprint travels with a refusal too: an admin screen offering

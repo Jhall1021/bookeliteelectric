@@ -14,6 +14,7 @@ import DedicatedCircuitStairWalk from "@/components/guided-flow/DedicatedCircuit
 import DedicatedCircuitDistanceModel from "@/components/guided-flow/DedicatedCircuitDistanceModel";
 import { DestinationDevice as RouteDiagramDevice } from "@/components/guided-flow/StairWalkRouteDiagram";
 import { doorwayAnswerKey, measurementCanCrossDoorway } from "@/lib/electrical/doorwayRouting";
+import { TILE_OUTLET_OPENINGS, TILE_OUTLET_SURFACE, isTileOutletEstimateSurface } from "@/lib/electrical/tileOutletLabor";
 import {
   FINISHED_WALL_METHOD_DISCLOSURE,
   isFinishedWallDisclosureQuestion,
@@ -111,6 +112,7 @@ export default function QuestionStep({ question, answers, accessBySlot, isAddOn,
   const pcopy = usePricingCopy();
   const [text, setText] = useState("");
   const [doorwayChecked, setDoorwayChecked] = useState(false);
+  const [tileOpenings, setTileOpenings] = useState("1");
   const [routeSections, setRouteSections] = useState<RouteSection[]>(initialRouteSections("accessible"));
   const [routeBuildingComplete, setRouteBuildingComplete] = useState(false);
   const [routeExterior, setRouteExterior] = useState<RouteExterior>("");
@@ -122,6 +124,7 @@ export default function QuestionStep({ question, answers, accessBySlot, isAddOn,
   // inflate the calculated price.
   useEffect(() => {
     setText("");
+    setTileOpenings(answers[TILE_OUTLET_OPENINGS] ?? "1");
     const selected = question.key === "dedicated_distance"
       ? answers.dedicated_route_access
       : answers[question.key.replace(/_distance$/, "_route_access")];
@@ -279,7 +282,9 @@ export default function QuestionStep({ question, answers, accessBySlot, isAddOn,
       serviceSlug,
       accessClass: measurementAccessClass,
     });
-    const doorwayAnswers = doorwaySupported
+    const asksTileOpenings = isNewOutlet && question.key === "accessible_route_feet" && isTileOutletEstimateSurface(answers[TILE_OUTLET_SURFACE]);
+    const validTileOpenings = Number.isSafeInteger(Number(tileOpenings)) && Number(tileOpenings) >= 1;
+    const measurementAnswers: Record<string, string | null> | undefined = doorwaySupported
       ? {
           [doorwayAnswerKey(question.key)]: collectsDoorway
             ? usesRouteSections
@@ -306,6 +311,9 @@ export default function QuestionStep({ question, answers, accessBySlot, isAddOn,
           } : {}),
         }
       : undefined;
+    const supplementalAnswers = asksTileOpenings
+      ? { ...measurementAnswers, [TILE_OUTLET_OPENINGS]: tileOpenings }
+      : measurementAnswers;
     return (
       <div className="rounded-card border border-cardline bg-white p-6 shadow-card">
         <h2 className="font-display text-xl font-bold text-navy">{question.prompt}</h2>
@@ -379,6 +387,13 @@ export default function QuestionStep({ question, answers, accessBySlot, isAddOn,
           />
         ) : null}
 
+        {asksTileOpenings && <label className="mt-4 block text-sm font-semibold text-navy">
+          How many openings need to be cut?
+          <span className="mt-1 block text-xs font-normal text-slate">Include the opening for the new outlet and any additional openings on this run.</span>
+          <input type="number" min="1" step="1" value={tileOpenings} onChange={(event) => setTileOpenings(event.target.value)}
+            className="mt-2 block w-24 rounded-card border border-cardline px-3 py-2" />
+        </label>}
+
         {refusal && (
           <p className="mt-2 text-sm text-rust" role="alert">
             {refusal}
@@ -386,8 +401,8 @@ export default function QuestionStep({ question, answers, accessBySlot, isAddOn,
         )}
 
         <button
-          onClick={() => route && onAnswer({ ...route, value: typed || route.value }, doorwayAnswers)}
-          disabled={!route || (required && typed.length === 0) || (usesRouteSections && ((!dedicatedHomeProfile && !routeBuildingComplete) || routeExterior === ""))}
+          onClick={() => route && onAnswer({ ...route, value: typed || route.value }, supplementalAnswers)}
+          disabled={!route || (required && typed.length === 0) || (asksTileOpenings && !validTileOpenings) || (usesRouteSections && ((!dedicatedHomeProfile && !routeBuildingComplete) || routeExterior === ""))}
           className="mt-4 w-full rounded-pill bg-electric py-3 font-semibold text-white transition hover:bg-electric-hover disabled:opacity-40"
         >
           Continue
@@ -400,7 +415,7 @@ export default function QuestionStep({ question, answers, accessBySlot, isAddOn,
         )}
         {!required && (
           <button
-            onClick={() => route && onAnswer(route, doorwayAnswers)}
+            onClick={() => route && onAnswer(route, supplementalAnswers)}
             className="mt-2 w-full text-center text-sm text-slate hover:text-navy"
           >
             Skip this

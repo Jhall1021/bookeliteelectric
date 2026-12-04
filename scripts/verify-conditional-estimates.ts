@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { outletQuestionsWithTileChoice, TILE_OUTLET_OPENINGS, TILE_OUTLET_SURFACE, TILE_OUTLET_TASKS, tileOutletLaborHours } from "../lib/electrical/tileOutletLabor";
+import { validateOperationDecisions } from "../lib/laborCalibrationPersistence";
 import { canStartConditionalEstimate, CONDITIONAL_ESTIMATE_KEY, planConditionalEstimate } from "../lib/conditionalEstimate";
 
 function option(value: string, nextQuestionId: string | null = null, routeAction = nextQuestionId ? "CONTINUE" : "RESOLVE_INSTANT") {
@@ -80,5 +82,46 @@ const incompatible = service("install-appliance", [
 assert.equal(canStartConditionalEstimate(incompatible, "supply", "unsure"), false);
 const unsupported = service("mount-fixture", [question("wall", [option("drywall"), option("stone", null, "PHOTO_REVIEW"), unsure])]);
 assert.equal(canStartConditionalEstimate(unsupported, "wall", "unsure"), false);
+
+const surface = {
+  ...question(TILE_OUTLET_SURFACE, [
+    option("drywall", "accessible_route_feet"), option("other_finish", null, "PHOTO_REVIEW"), unsure,
+  ]),
+  helpText: null,
+};
+const wallQuestions = outletQuestionsWithTileChoice("new-120v-outlet", [
+  { ...surface, options: surface.options.map((entry) => ({ ...entry, id: entry.value })) },
+  { ...distance("accessible_route_feet"), helpText: null, options: [{ ...option("__number__"), id: "distance" }] },
+]);
+assert.deepEqual(wallQuestions[0].options.map(({ value }) => value), ["drywall", "tile", "other_finish", "unsure"]);
+
+const tileService = { ...outlet, pricingMethod: "DERIVED_RESOLVED_SCOPE", questions: wallQuestions };
+const wallAnswers = { [CONDITIONAL_ESTIMATE_KEY]: TILE_OUTLET_SURFACE, accessible_route_feet: "8", [TILE_OUTLET_OPENINGS]: "2" };
+for (const value of ["tile", "other_finish", "unsure"]) {
+  assert.equal(canStartConditionalEstimate(tileService, TILE_OUTLET_SURFACE, value), true);
+  assert.equal(canStartConditionalEstimate({ ...tileService, pricingMethod: "LEGACY" }, TILE_OUTLET_SURFACE, value), false);
+  const answers = { ...wallAnswers, [TILE_OUTLET_SURFACE]: value };
+  assert.equal(planConditionalEstimate(tileService, { [CONDITIONAL_ESTIMATE_KEY]: TILE_OUTLET_SURFACE, [TILE_OUTLET_SURFACE]: value }).kind, "QUESTION");
+  const plan = planConditionalEstimate(tileService, answers);
+  assert.equal(plan.kind, "COMPLETE");
+  assert.deepEqual(plan.scenarios.map(({ tileCleanup }) => tileCleanup), [value === "tile" ? "low" : undefined, "high"]);
+  assert(plan.scenarios.every(({ answers }) => answers[TILE_OUTLET_OPENINGS] === "2"));
+}
+assert.equal(canStartConditionalEstimate(tileService, TILE_OUTLET_SURFACE, "drywall"), false);
+
+const decisions = TILE_OUTLET_TASKS.map(({ key, minutes }) => ({
+  operationKey: key, hoursPerUnit: minutes / 60, source: "DIRECT" as const,
+  basis: { method: "DIRECT_ENTRY" as const, scenarioKeys: [] },
+}));
+assert.deepEqual(validateOperationDecisions("electrical", decisions), decisions);
+assert.throws(() => validateOperationDecisions("electrical", decisions.slice(0, 3)), /all four/);
+assert.throws(() => validateOperationDecisions("electrical", [...decisions.slice(0, 3), { ...decisions[3], hoursPerUnit: 0 }]), /upper cleanup/);
+for (const [openings, low, high] of [[1, 20, 25], [2, 25, 30], [3, 30, 35]]) {
+  const hours = tileOutletLaborHours(openings, decisions);
+  assert(hours);
+  assert.deepEqual([Math.round(hours.low * 60), Math.round(hours.high * 60)], [low, high]);
+}
+assert.equal(tileOutletLaborHours(1, []), null);
+assert.equal(tileOutletLaborHours(0, decisions), null);
 
 console.log("Conditional estimates cover both priced outcomes, ask only for missing facts, and keep measurements within their own routes.");
