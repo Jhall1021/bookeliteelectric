@@ -50,6 +50,7 @@ import {
 import { INTERNAL_RECIPE_ONLY_SERVICE_SLUGS } from "@/lib/electrical/internalRecipeServices";
 import { MAX_SAME_SCOPE_QUANTITY, repeatSameScopeLabel } from "@/lib/repeatSameScope";
 import { isSingleChoiceEntryAlias } from "@/lib/entryAlias";
+import { requestsTileEndpointEstimate } from "@/lib/electrical/tileOutletLabor";
 import { requestsDedicatedCircuitPriceRange } from "@/lib/electrical/dedicatedCircuitPriceRange";
 import {
   canStartConditionalEstimate, CONDITIONAL_ESTIMATE_KEY, planConditionalEstimate,
@@ -1007,7 +1008,8 @@ export default function GuidedFlowEngine({ serviceSlug }: Props) {
             answersSnapshot: customerNote.trim()
               ? { ...answers, customer_note: customerNote.trim() }
               : answers,
-            ...(requestsConditionalEstimate(answers) ? { expectedEstimateMaximumCents: priceCents } : {}),
+            ...(requestsConditionalEstimate(answers) || requestsTileEndpointEstimate(flow.slug, answers)
+              ? { expectedEstimateMaximumCents: priceCents } : {}),
             ...(index === 0 && photos && photos.length > 0 ? { photos } : {}),
           }),
         });
@@ -1021,7 +1023,8 @@ export default function GuidedFlowEngine({ serviceSlug }: Props) {
           if ((flow.pricingMethod === "DERIVED_RESOLVED_SCOPE" || requestsConditionalEstimate(answers)) && res.status === 409) {
             const body = await res.json().catch(() => null);
             if (body?.error === "ESTIMATE_CHANGED") {
-              showConditionalEstimate(answers);
+              if (requestsConditionalEstimate(answers)) showConditionalEstimate(answers);
+              else setState({ kind: "server_pricing", answers, then: { kind: "resolved", disclaimer: null } });
               return;
             }
             if (body?.error === "REVIEW_REQUIRED") {
@@ -1130,7 +1133,7 @@ export default function GuidedFlowEngine({ serviceSlug }: Props) {
       .then((r) => (r.ok ? r.json() : null))
       .then((ev) => {
         if (cancelled) return;
-        if (isConditional && ev?.outcome === "PRICED_RANGE" && ev.estimate) {
+        if (ev?.outcome === "PRICED_RANGE" && ev.estimate) {
           setState({ kind: "resolved_range", lowPriceCents: ev.estimate.low.priceCents,
             highPriceCents: ev.estimate.high.priceCents, estimate: ev.estimate });
         } else if (wantsRange && ev?.outcome === "PRICED_RANGE"

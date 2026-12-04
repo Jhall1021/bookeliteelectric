@@ -33,7 +33,7 @@ import { DOORWAY_DETOUR_FEET, measuredLegHasDoorway } from "./doorwayRouting";
 import { outletEndpointMaterialRole } from "./outletLoad";
 import { LEGACY_ETHERNET_FINISHED_COMPONENT } from "./lowVoltageDistance";
 import { planConditionalEstimate, requestsConditionalEstimate, type ConditionalEstimate } from "../conditionalEstimate";
-import { TILE_OUTLET_OPENINGS, TILE_OUTLET_SURFACE, TILE_OUTLET_TASKS, tileOutletLaborHours } from "./tileOutletLabor";
+import { TILE_ENDPOINT_OPENINGS, TILE_OUTLET_OPENINGS, TILE_OUTLET_SURFACE, TILE_OUTLET_TASKS, requestsTileEndpointEstimate, tileOutletLaborHours } from "./tileOutletLabor";
 
 type Resolved = ReturnType<typeof resolveRoute>;
 
@@ -105,29 +105,40 @@ export async function resolveRouteWithDerivedPricing(
   settings: Parameters<typeof resolveRoute>[3],
   routeShape?: { routeFeet: number; turnCount: number },
 ): Promise<DerivedVerdict> {
-  if (!requestsConditionalEstimate(answers)) {
+  const endpointTile = service.pricingMethod === "DERIVED_RESOLVED_SCOPE"
+    && requestsTileEndpointEstimate(service.slug, answers);
+  const conditional = requestsConditionalEstimate(answers);
+  if (!conditional && !endpointTile) {
     return resolveSingleRoutePrice(db, service, answers, isPrimary, settings, routeShape);
   }
 
-  const plan = planConditionalEstimate(service, answers);
+  const plan = conditional ? planConditionalEstimate(service, answers)
+    : { kind: "COMPLETE" as const, question: "Tile openings for the new outlet or jack", scenarios: [{ label: "", answers, tileCleanup: undefined }] };
   const unavailable = { status: "INVALID", reason: "One or more outcomes could not be priced as part of this estimate." } as const;
   if (plan.kind !== "COMPLETE") return unavailable;
   const contractor = await db.contractor.findUnique({ where: { id: service.contractorId }, select: { pricingStrategy: true } });
   if (contractor?.pricingStrategy !== "FLAT_RATE") return unavailable;
 
-  const tileEstimate = plan.scenarios.some(({ tileCleanup }) => tileCleanup !== undefined);
+  const scenarios = endpointTile ? plan.scenarios.flatMap((scenario) => [
+    { ...scenario, label: [scenario.label, "Tile cutting with a shorter cleanup"].filter(Boolean).join(" · "), tileCleanup: "low" as const },
+    { ...scenario, label: [scenario.label, "Tile cutting with a longer cleanup"].filter(Boolean).join(" · "), tileCleanup: "high" as const },
+  ]) : plan.scenarios;
+  const tileEstimate = scenarios.some(({ tileCleanup }) => tileCleanup !== undefined);
   const tileDecisions = tileEstimate ? await db.contractorLaborOperationDecision.findMany({
     where: { contractorId: service.contractorId, trade: "electrical", operationKey: { in: TILE_OUTLET_TASKS.map(({ key }) => key) } },
     select: { operationKey: true, hoursPerUnit: true },
     orderBy: { operationKey: "asc" },
   }) : [];
-  const openings = Number(answers[TILE_OUTLET_OPENINGS] ?? "1");
+  const openings = Number(answers[endpointTile ? TILE_ENDPOINT_OPENINGS : TILE_OUTLET_OPENINGS] ?? "1");
   const tileHours = tileEstimate ? tileOutletLaborHours(openings, tileDecisions) : null;
-  if (tileEstimate && !tileHours) return resolveSingleRoutePrice(db, service, answers, isPrimary, settings);
+  if (tileEstimate && !tileHours) {
+    if (!endpointTile) return resolveSingleRoutePrice(db, service, answers, isPrimary, settings);
+    return unavailable;
+  }
 
-  const results = await Promise.all(plan.scenarios.map(async (scenario) => ({
+  const results = await Promise.all(scenarios.map(async (scenario) => ({
     label: scenario.label,
-    verdict: await resolveSingleRoutePrice(db, service, scenario.answers, isPrimary, settings, undefined,
+    verdict: await resolveSingleRoutePrice(db, service, scenario.answers, isPrimary, settings, conditional ? undefined : routeShape,
       scenario.tileCleanup && tileHours ? tileHours[scenario.tileCleanup] : undefined),
   })));
   const priced = results.flatMap(({ label, verdict }) => verdict.status === "PRICED"
@@ -150,7 +161,7 @@ export async function resolveRouteWithDerivedPricing(
       high: { label: labelsAtPrice(high.verdict.priceCents).join(" / "), priceCents: high.verdict.priceCents },
       disclosures: [...new Set([
         ...priced.flatMap(({ verdict }) => verdict.disclaimers ?? []),
-        ...(tileEstimate ? ["This range assumes an accessible wall cavity. Solid masonry, specialty finishes, and tile repair or replacement are priced separately."] : []),
+        ...(tileEstimate ? ["This range assumes tile over a hollow wall at the new outlet or jack. Solid masonry, specialty finishes, and tile repair or replacement are priced separately."] : []),
       ])],
     },
   };
@@ -209,7 +220,7 @@ async function resolveSingleRoutePrice(
   }
 
   if (isCircuitPackageService(svc.slug)) {
-    const circuit = await calculateCircuitPackage(db, svc, answers, isPrimary, true);
+    const circuit = await calculateCircuitPackage(db, svc, answers, isPrimary, true, additionalLaborHours);
     if (circuit.kind === "PRICED") {
       return {
         status: "PRICED",

@@ -240,7 +240,7 @@ export async function GET(req: Request, { params }: { params: { slug: string } }
           estimateApproved: service.estimateApprovedAt !== null,
         }
       : null,
-    questions: outletQuestionsWithTileChoice(service.slug, questions).map((q) => ({
+    questions: outletQuestionsWithTileChoice(service.slug, questions, service.pricingMethod).map((q) => ({
       id: q.id,
       key: q.key,
       prompt: q.prompt,

@@ -1,13 +1,36 @@
 export const TILE_OUTLET_SURFACE = "outlet_accessible_wall_surface";
 export const TILE_OUTLET_OPENINGS = "outlet_tile_openings";
 
+export const FIREPLACE_TILE_WALL = "tile_over_hollow";
+export const TILE_ENDPOINT_OPENINGS = "tile_endpoint_openings";
+
+const TILE_ENDPOINT_ACCESS_KEYS: Readonly<Record<string, string>> = {
+  "dedicated-120v-circuit-outlet": "dedicated_route_access",
+  "electric-fireplace-circuit": "fireplace_route_access",
+  "new-ethernet-line": "new-ethernet-line_route_access",
+  "new-coax-line": "new-coax-line_route_access",
+};
+
+export function supportsTileEndpoint(slug: string): boolean {
+  return Object.hasOwn(TILE_ENDPOINT_ACCESS_KEYS, slug);
+}
+
+export function tileEndpointAnswerKeys(questionKey: string): readonly string[] {
+  return Object.values(TILE_ENDPOINT_ACCESS_KEYS).includes(questionKey) ? [TILE_ENDPOINT_OPENINGS] : [];
+}
+
+export function requestsTileEndpointEstimate(slug: string, answers: Record<string, string | undefined>): boolean {
+  return supportsTileEndpoint(slug) && (Object.hasOwn(answers, TILE_ENDPOINT_OPENINGS)
+    || (slug === "electric-fireplace-circuit" && answers.fireplace_wall === FIREPLACE_TILE_WALL));
+}
+
 export function isTileOutletEstimateSurface(value: string | undefined): boolean {
   return value === "tile" || value === "other_finish" || value === "unsure";
 }
 
 export const TILE_OUTLET_TASKS = [
   { key: "ELEC_TILE_OUTLET_SETUP", name: "Set up for cutting tile", minutes: 10, per: "job" },
-  { key: "ELEC_TILE_OUTLET_CUT", name: "Cut one outlet opening in tile", minutes: 5, per: "opening" },
+  { key: "ELEC_TILE_OUTLET_CUT", name: "Cut one outlet or jack opening in tile", minutes: 5, per: "opening" },
   { key: "ELEC_TILE_OUTLET_CLEANUP_LOW", name: "Tile cleanup, lower estimate", minutes: 5, per: "job" },
   { key: "ELEC_TILE_OUTLET_CLEANUP_HIGH", name: "Tile cleanup, upper estimate", minutes: 10, per: "job" },
 ] as const;
@@ -25,7 +48,21 @@ export function tileOutletLaborHours(openings: number, decisions: readonly { ope
 
 type TileOption = { id: string; value: string; label: string; description?: string | null };
 
-export function outletQuestionsWithTileChoice<Q extends { key: string; helpText: string | null; options: readonly TileOption[] }>(slug: string, questions: Q[]): Q[] {
+export function outletQuestionsWithTileChoice<Q extends { key: string; helpText: string | null; options: readonly TileOption[] }>(
+  slug: string, questions: Q[], pricingMethod?: string,
+): Q[] {
+  if (slug === "electric-fireplace-circuit" && pricingMethod === "DERIVED_RESOLVED_SCOPE") {
+    return questions.map((question) => question.key === "fireplace_wall" ? {
+      ...question,
+      helpText: "Choose the surface at the new outlet opening.",
+      options: question.options.flatMap((option) => option.value === "ordinary_drywall" ? [
+        option,
+        { ...option, id: `${option.id}-tile`, value: FIREPLACE_TILE_WALL, label: "Tile over a hollow wall" },
+      ] : option.value === "specialty_or_unsure" ? [
+        { ...option, label: "Stone, brick, a specialty surround, or I’m not sure" },
+      ] : [option]),
+    } : question);
+  }
   if (slug !== "new-120v-outlet") return questions;
   return questions.map((question) => {
     if (question.key !== TILE_OUTLET_SURFACE || question.options.some((option) => option.value === "tile")) return question;

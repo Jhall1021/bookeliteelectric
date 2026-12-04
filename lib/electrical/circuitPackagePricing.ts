@@ -14,6 +14,7 @@ import { reviewedEvChargerConfiguration } from "./evChargerReviewPackage";
 import { isDedicatedCircuitAccessibleRoute, isDedicatedCircuitFinishedRoute } from "./dedicatedCircuitAccess";
 import { dedicatedVerticalRoutePlan, parseDedicatedHomeProfile } from "./dedicatedHomeProfile";
 import { dedicatedStairRoutePlan, parseDedicatedStairRoute } from "./dedicatedStairRoute";
+import { FIREPLACE_TILE_WALL } from "./tileOutletLabor";
 import { parseMixedRouteSections, routeSectionsAnswerKey, summarizeMixedRouteSections } from "./mixedRouteSections";
 
 type Answers = Record<string, string | undefined>;
@@ -174,7 +175,7 @@ function dedicatedPackage(answers: Answers, boundaries: readonly number[]): Circ
 }
 
 function fireplacePackage(answers: Answers, boundaries: readonly number[]): CircuitPackage | null {
-  if (answers.fireplace_connection !== "standard_plug" || answers.fireplace_wall !== "ordinary_drywall"
+  if (answers.fireplace_connection !== "standard_plug" || (answers.fireplace_wall !== "ordinary_drywall" && answers.fireplace_wall !== FIREPLACE_TILE_WALL)
     || !ACCESSIBLE.has(answers.fireplace_route_access ?? "")) return null;
   const routeFeet = bandFeet(answers.fireplace_distance, boundaries);
   const amps = answers.fireplace_amperage === "15a" ? 15 : answers.fireplace_amperage === "20a" ? 20 : null;
@@ -444,6 +445,7 @@ export async function calculateCircuitPackage(
   answers: Answers,
   isPrimary: boolean,
   requireApproval: boolean,
+  specialtyLaborHours = 0,
 ) {
   const lowVoltage = service.slug === "new-ethernet-line" || service.slug === "new-coax-line";
   const breakpoint = lowVoltage ? null : await db.contractorPolicyValue.findFirst({ where: { contractorId: service.contractorId, key: "panel_circuit_run.breakpoints" }, select: { boundaries: true, resolvedAt: true } });
@@ -501,17 +503,24 @@ export async function calculateCircuitPackage(
   if (requireApproval && approval?.approvedBasisFingerprint !== basisFingerprint) {
     return { kind: "REVIEW" as const, code: approval ? "DERIVED_PRICING_APPROVAL_STALE" : "DERIVED_PRICING_NOT_APPROVED", reason: approval ? "Circuit pricing inputs changed after approval." : "Circuit pricing is ready for contractor approval." };
   }
-  const laborHours = labor.suggestedHours * fixtureHeightLaborMultiplier(answers.fixture_height, settings);
+  const baseLaborHours = labor.suggestedHours * fixtureHeightLaborMultiplier(answers.fixture_height, settings);
+  const laborHours = baseLaborHours + specialtyLaborHours;
   const breakdown = suggestConfigurationPrice({
     accessClass: null, accessBySlot: {}, awaitingComponentMaterialCost: false, awaitingComponentLabor: false,
-    awaitingComponentApproval: false, fieldLaborHours: laborHours, materialCostCents, estimatedMinutes: null,
+    awaitingComponentApproval: false, fieldLaborHours: baseLaborHours, materialCostCents, estimatedMinutes: null,
     techCount: 1, components: [], addedCrewHours: 0, approvedIncrementCents: 0, legacyModifierCents: 0,
-  } as never, service, settings, isPrimary);
+  } as never, service, settings, isPrimary, specialtyLaborHours);
   if (breakdown.totalCents === null) return { kind: "REVIEW" as const, code: "PRICING_INCOMPLETE", reason: breakdown.unavailableReason ?? "Circuit pricing is incomplete." };
+  const estimatedMinutes = elapsedMinutesFromCrewHours(laborHours, 1);
+  if (specialtyLaborHours > 0 && [breakdown.totalCents, estimatedMinutes].some(
+    (value) => !Number.isSafeInteger(value) || value > 2_147_483_647,
+  )) {
+    return { kind: "REVIEW" as const, code: "PRICING_INCOMPLETE", reason: "This number of openings is outside the range we can estimate online." };
+  }
   return {
     kind: "PRICED" as const, totalCents: breakdown.totalCents, breakdown, basisFingerprint,
     materialCostCents, laborHours, techCount: 1,
-    estimatedMinutes: elapsedMinutesFromCrewHours(laborHours, 1), description: pkg.description,
+    estimatedMinutes, description: pkg.description,
     crewHourRateCents: laborRateForService(service, settings),
   };
 }

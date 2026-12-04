@@ -41,8 +41,8 @@ export default function TileOutletLaborSetup({ decisions }: { decisions: Decisio
   }
 
   return <section className="mt-5 rounded-card border border-cardline bg-white p-5 shadow-card">
-    <h2 className="font-display text-lg font-bold text-navy">Outlet openings in tile</h2>
-    <p className="mt-1 text-sm text-slate">Setup and cleanup apply once per outlet route. Cutting time applies to every tile opening.</p>
+    <h2 className="font-display text-lg font-bold text-navy">Outlet and jack openings in tile</h2>
+    <p className="mt-1 text-sm text-slate">Setup and cleanup apply once per wiring route. Cutting time applies to every tile opening.</p>
     <div className="mt-3 grid gap-3 sm:grid-cols-2">
       {TILE_OUTLET_TASKS.map((task) => <label key={task.key} className="rounded-xl border border-cardline p-3 text-sm font-semibold text-navy">
         {task.name}

@@ -14,7 +14,7 @@ import DedicatedCircuitStairWalk from "@/components/guided-flow/DedicatedCircuit
 import DedicatedCircuitDistanceModel from "@/components/guided-flow/DedicatedCircuitDistanceModel";
 import { DestinationDevice as RouteDiagramDevice } from "@/components/guided-flow/StairWalkRouteDiagram";
 import { doorwayAnswerKey, measurementCanCrossDoorway } from "@/lib/electrical/doorwayRouting";
-import { TILE_OUTLET_OPENINGS, TILE_OUTLET_SURFACE, isTileOutletEstimateSurface } from "@/lib/electrical/tileOutletLabor";
+import { FIREPLACE_TILE_WALL, supportsTileEndpoint, TILE_OUTLET_OPENINGS, TILE_OUTLET_SURFACE, isTileOutletEstimateSurface } from "@/lib/electrical/tileOutletLabor";
 import {
   FINISHED_WALL_METHOD_DISCLOSURE,
   isFinishedWallDisclosureQuestion,
@@ -218,10 +218,14 @@ export default function QuestionStep({ question, answers, accessBySlot, isAddOn,
     : helpText;
 
   if (isDedicatedCategoryStairWalkQuestion(serviceSlug, question.key)) {
-    return <DedicatedCircuitStairWalk serviceSlug={serviceSlug} storageKey={stairWalkDraftStorageKey(routeDraftScope, question.id)} options={question.options} onAnswer={onAnswer} />;
+    return <DedicatedCircuitStairWalk serviceSlug={serviceSlug} storageKey={stairWalkDraftStorageKey(routeDraftScope, question.id)} options={question.options} onAnswer={onAnswer}
+      allowTileEndpoint={pricingMethod === "DERIVED_RESOLVED_SCOPE" && supportsTileEndpoint(serviceSlug)
+        && (serviceSlug !== "electric-fireplace-circuit" || answers.fireplace_wall === FIREPLACE_TILE_WALL)}
+      endpointIsTile={serviceSlug === "electric-fireplace-circuit" && answers.fireplace_wall === FIREPLACE_TILE_WALL} />;
   }
   if ((serviceSlug === "new-ethernet-line" || serviceSlug === "new-coax-line") && question.key === `${serviceSlug}_route_access`) {
-    return <DedicatedCircuitStairWalk serviceSlug={serviceSlug} storageKey={stairWalkDraftStorageKey(routeDraftScope, question.id)} options={question.options} onAnswer={onAnswer} />;
+    return <DedicatedCircuitStairWalk serviceSlug={serviceSlug} storageKey={stairWalkDraftStorageKey(routeDraftScope, question.id)} options={question.options} onAnswer={onAnswer}
+      allowTileEndpoint={pricingMethod === "DERIVED_RESOLVED_SCOPE"} />;
   }
 
   // A TEXT question has one option carrying the routing; what the customer

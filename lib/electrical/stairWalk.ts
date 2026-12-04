@@ -49,7 +49,8 @@ export type SwAnswers = Partial<{
   belowCoverage: "all" | "partial";
   belowPosition: "panel" | "middle" | "outlet";
   belowFeet: string;
-  wall: "hollow" | "concrete" | "masonry" | "unsure";
+  wall: "hollow" | "tile" | "concrete" | "masonry" | "unsure";
+  tileOpenings: string;
   exterior: SwYesNoUnsure;
   finishAck: "accepted";
 }>;
@@ -176,6 +177,8 @@ const directDistanceDone = (a: SwAnswers) =>
  * no equipment screen, and route answers that price once equipment arrives.
  */
 export type SwMode = {
+  tileEndpoint?: boolean;
+  wallFinishKnown?: boolean;
   routeOnly?: boolean;
   routeKind?: SwRouteKind;
   /**
@@ -361,12 +364,13 @@ export function stairWalkScreens(a: SwAnswers, mode: SwMode = {}): SwScreen[] {
     id: "wall",
     title: `About the wall where the ${copy.target} goes`,
     fields: [
-      { key: "wall", kind: "choice", label: "Knock on it. How does it sound?", options: [
+      ...(mode.wallFinishKnown ? [] : [{ key: "wall" as const, kind: "choice" as const, label: "Knock on it. How does it sound?", options: [
         { value: "hollow", label: "Hollow", detail: "Ordinary drywall" },
         { value: "concrete", label: "Solid concrete or block" },
-        { value: "masonry", label: "Brick, stone, tile, or old plaster" },
+        ...(mode.tileEndpoint ? [{ value: "tile", label: "Tile over a hollow wall", detail: "The outlet or jack opening will be cut through tile" }] : []),
+        { value: "masonry", label: mode.tileEndpoint ? "Brick, stone, or old plaster" : "Brick, stone, tile, or old plaster" },
         { value: "unsure", label: "I’m not sure" },
-      ] },
+      ] }]),
       { key: "exterior", kind: "choice", label: "Is it an outside wall — outdoors on the other side?", options: [
         { value: "no", label: "No" }, { value: "yes", label: "Yes" }, { value: "unsure", label: "I’m not sure" },
       ] },
@@ -408,6 +412,10 @@ export function pruneStairWalkAnswers(a: SwAnswers, mode: SwMode = {}): SwAnswer
   if (next.openSpace && !stairWalkSpaceOptions(next, mode).some((option) => option.value === next.openSpace)) delete next.openSpace;
   if (next.openSpace !== "below") delete next.belowCoverage;
   if (next.belowCoverage !== "partial") { delete next.belowPosition; delete next.belowFeet; }
+  if (!mode.tileEndpoint) {
+    delete next.tileOpenings;
+    if (next.wall === "tile") delete next.wall;
+  }
   if (mode.priceRange) {
     delete next.openSpace;
     delete next.belowCoverage;

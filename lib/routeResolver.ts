@@ -261,7 +261,7 @@ export async function loadServiceForResolution(db: PrismaClient, serviceId: stri
 
   return {
     ...service,
-    questions: outletQuestionsWithTileChoice(service.slug, await outletQuestionsWithUnknownLoadEstimate(db, service)),
+    questions: outletQuestionsWithTileChoice(service.slug, await outletQuestionsWithUnknownLoadEstimate(db, service), service.pricingMethod),
     ownComponents,
     ownMaterialCosts,
     troubleshootingServiceId,
