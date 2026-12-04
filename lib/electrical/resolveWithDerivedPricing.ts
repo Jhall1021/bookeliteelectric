@@ -19,6 +19,7 @@
  * for the route a homeowner actually hits.
  */
 import type { PrismaClient } from "@prisma/client";
+import { createHash } from "node:crypto";
 import { DERIVED_PRICING_PENDING, resolveRoute } from "../routeResolver";
 import { loadAndPriceDerivedScope } from "./loadDerivedScope";
 import { elapsedMinutesFromCrewHours } from "./derivedScopePricing";
@@ -32,6 +33,7 @@ import { DOORWAY_DETOUR_FEET, measuredLegHasDoorway } from "./doorwayRouting";
 import { outletEndpointMaterialRole } from "./outletLoad";
 import { LEGACY_ETHERNET_FINISHED_COMPONENT } from "./lowVoltageDistance";
 import { planConditionalEstimate, requestsConditionalEstimate, type ConditionalEstimate } from "../conditionalEstimate";
+import { TILE_OUTLET_OPENINGS, TILE_OUTLET_SURFACE, TILE_OUTLET_TASKS, tileOutletLaborHours } from "./tileOutletLabor";
 
 type Resolved = ReturnType<typeof resolveRoute>;
 
@@ -113,9 +115,20 @@ export async function resolveRouteWithDerivedPricing(
   const contractor = await db.contractor.findUnique({ where: { id: service.contractorId }, select: { pricingStrategy: true } });
   if (contractor?.pricingStrategy !== "FLAT_RATE") return unavailable;
 
+  const tileEstimate = plan.scenarios.some(({ tileCleanup }) => tileCleanup !== undefined);
+  const tileDecisions = tileEstimate ? await db.contractorLaborOperationDecision.findMany({
+    where: { contractorId: service.contractorId, trade: "electrical", operationKey: { in: TILE_OUTLET_TASKS.map(({ key }) => key) } },
+    select: { operationKey: true, hoursPerUnit: true },
+    orderBy: { operationKey: "asc" },
+  }) : [];
+  const openings = Number(answers[TILE_OUTLET_OPENINGS] ?? "1");
+  const tileHours = tileEstimate ? tileOutletLaborHours(openings, tileDecisions) : null;
+  if (tileEstimate && !tileHours) return resolveSingleRoutePrice(db, service, answers, isPrimary, settings);
+
   const results = await Promise.all(plan.scenarios.map(async (scenario) => ({
     label: scenario.label,
-    verdict: await resolveSingleRoutePrice(db, service, scenario.answers, isPrimary, settings),
+    verdict: await resolveSingleRoutePrice(db, service, scenario.answers, isPrimary, settings, undefined,
+      scenario.tileCleanup && tileHours ? tileHours[scenario.tileCleanup] : undefined),
   })));
   const priced = results.flatMap(({ label, verdict }) => verdict.status === "PRICED"
     ? [{ label, verdict }]
@@ -128,11 +141,17 @@ export async function resolveRouteWithDerivedPricing(
   const labelsAtPrice = (cents: number) => [...new Set(priced.filter(({ verdict }) => verdict.priceCents === cents).map(({ label }) => label))];
   return {
     ...high.verdict,
+    ...(tileEstimate ? { derivedBasisFingerprint: createHash("sha256").update(JSON.stringify({
+      route: high.verdict.derivedBasisFingerprint, openings, tileDecisions,
+    })).digest("hex") } : {}),
     conditionalEstimate: {
-      question: plan.question,
+      question: tileEstimate && answers[TILE_OUTLET_SURFACE] === "tile" ? "Tile openings for the new outlet" : plan.question,
       low: { label: labelsAtPrice(low.verdict.priceCents).join(" / "), priceCents: low.verdict.priceCents },
       high: { label: labelsAtPrice(high.verdict.priceCents).join(" / "), priceCents: high.verdict.priceCents },
-      disclosures: [...new Set(priced.flatMap(({ verdict }) => verdict.disclaimers ?? []))],
+      disclosures: [...new Set([
+        ...priced.flatMap(({ verdict }) => verdict.disclaimers ?? []),
+        ...(tileEstimate ? ["This range assumes an accessible wall cavity. Solid masonry, specialty finishes, and tile repair or replacement are priced separately."] : []),
+      ])],
     },
   };
 }
@@ -144,6 +163,7 @@ async function resolveSingleRoutePrice(
   isPrimary: boolean,
   settings: Parameters<typeof resolveRoute>[3],
   routeShape?: { routeFeet: number; turnCount: number },
+  additionalLaborHours?: number,
 ): Promise<DerivedVerdict> {
   /* eslint-disable @typescript-eslint/no-explicit-any */
   const originalService = service as any;
@@ -246,6 +266,7 @@ async function resolveSingleRoutePrice(
     turnCount: shape.turnCount,
     outletMaterialRole: outletEndpointMaterialRole(answers),
     laborMultiplier: fixtureHeightLaborMultiplier(answers.fixture_height, settings),
+    additionalLaborHours,
     context: {
       isPrimary,
       isPrimaryEligible: svc.isPrimaryEligible ?? true,
@@ -262,6 +283,13 @@ async function resolveSingleRoutePrice(
   });
 
   if (priced.kind === "PRICED") {
+    const estimatedMinutes = elapsedMinutesFromCrewHours(priced.laborHours, priced.techCount);
+    const maxStoredInteger = 2_147_483_647;
+    if (additionalLaborHours !== undefined
+      && (priced.totalCents > maxStoredInteger || estimatedMinutes > maxStoredInteger
+        || !Number.isSafeInteger(priced.totalCents) || !Number.isSafeInteger(estimatedMinutes))) {
+      return { status: "INVALID", reason: "This number of openings is outside the range we can estimate online." };
+    }
     return {
       status: "PRICED",
       priceCents: priced.totalCents,
@@ -276,7 +304,7 @@ async function resolveSingleRoutePrice(
         ...r.config,
         fieldLaborHours: priced.laborHours,
         techCount: priced.techCount,
-        estimatedMinutes: elapsedMinutesFromCrewHours(priced.laborHours, priced.techCount),
+        estimatedMinutes,
       },
       photoLabels: r.photoLabels ?? [],
       photoSafetyNotes: r.photoSafetyNotes ?? [],

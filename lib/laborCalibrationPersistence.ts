@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { ELECTRICAL_ATOMIC_LABOR_OPERATIONS } from "./electrical/atomicLabor";
+import { TILE_OUTLET_TASKS, tileOutletLaborHours } from "./electrical/tileOutletLabor";
 import {
   ELECTRICAL_CORE_CALIBRATION_SCENARIOS,
   ELECTRICAL_TARGETED_CALIBRATION_SCENARIOS,
@@ -64,7 +65,7 @@ export function validateOperationDecisions(
   const registry = registryFor(trade);
   if (!Array.isArray(inputs) || inputs.length === 0) throw new Error("At least one operation decision is required.");
   const seen = new Set<string>();
-  return inputs.map((input) => {
+  const decisions = inputs.map((input) => {
     if (!registry.operationKeys.has(input.operationKey)) throw new Error(`Unknown ${trade} labor operation: ${input.operationKey}`);
     if (seen.has(input.operationKey)) throw new Error(`Duplicate labor operation: ${input.operationKey}`);
     if (!Number.isFinite(input.hoursPerUnit) || input.hoursPerUnit < 0) throw new Error(`hoursPerUnit must be nonnegative for ${input.operationKey}`);
@@ -86,6 +87,10 @@ export function validateOperationDecisions(
     seen.add(input.operationKey);
     return input;
   });
+  if (TILE_OUTLET_TASKS.some(({ key }) => seen.has(key)) && !tileOutletLaborHours(1, decisions)) {
+    throw new Error("Save all four tile labor times together and keep the upper cleanup time at least as long as the lower time.");
+  }
+  return decisions;
 }
 
 type LaborDb = Pick<PrismaClient, "contractorLaborScenarioAnswer" | "contractorLaborOperationDecision"> | Prisma.TransactionClient;

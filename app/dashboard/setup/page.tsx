@@ -16,6 +16,8 @@ import type { Step } from "@/components/ui/Stepper";
 import TradePanel from "./TradePanel";
 import PricingFoundationPanel, { type ServicePricing } from "./PricingFoundationPanel";
 import LaborSetupPanel, { type LaborSetupOperation } from "./LaborSetupPanel";
+import TileOutletLaborSetup from "./TileOutletLaborSetup";
+import { TILE_OUTLET_TASKS } from "@/lib/electrical/tileOutletLabor";
 import type { ServiceLaborReviewRow } from "./ServiceLaborReviewPanel";
 import { projectElectricalServiceLabor } from "@/lib/electrical/laborServiceApproval";
 import { ELECTRICAL_ATOMIC_LABOR_OPERATIONS, ELECTRICAL_ATOMIC_LABOR_RECIPES } from "@/lib/electrical/atomicLabor";
@@ -279,6 +281,7 @@ export default async function SetupPage({
     } | null = null;
     let pricing: ServicePricing[] = [];
     let laborSetupOperations: LaborSetupOperation[] = [];
+    let tileOutletDecisions: { operationKey: string; hoursPerUnit: number }[] | null = null;
     let laborServiceReview: ServiceLaborReviewRow[] = [];
     let laborServiceBlockedCount = 0;
     let laborRouteSpecificCount = 0;
@@ -472,6 +475,9 @@ export default async function SetupPage({
           loadStandardScopeLaborFacts(db, ctx.contractorId),
         ]);
         const offeredSlugs = new Set(offeredServices.map((service) => service.slug));
+        if (offeredSlugs.has("new-120v-outlet")) {
+          tileOutletDecisions = savedDecisions.filter((decision) => TILE_OUTLET_TASKS.some(({ key }) => key === decision.operationKey));
+        }
         const affectedServicesByOperation = new Map<string, Set<string>>();
         for (const recipe of ELECTRICAL_ATOMIC_LABOR_RECIPES) {
           const matching = recipe.appliesTo.filter((slug) => offeredSlugs.has(slug));
@@ -675,6 +681,7 @@ export default async function SetupPage({
                       {c.pricingStrategy === "FLAT_RATE" && (
                         <div id="labor-calibration" className="scroll-mt-6">
                           <LaborSetupPanel operations={laborSetupOperations} services={laborServiceReview} blockedCount={laborServiceBlockedCount} routeSpecificCount={laborRouteSpecificCount} hasCrewRate={!!rateSettings && (rateSettings.crewHourRateCents ?? 0) > 0 && (rateSettings.electricianHourRateCents ?? 0) > 0} />
+                          {tileOutletDecisions && <TileOutletLaborSetup decisions={tileOutletDecisions} />}
                         </div>
                       )}
                     </>
