@@ -17,6 +17,7 @@ import { categorySlug, requireContractorCategory } from "@/lib/categories";
 import { sameVisitAvailable } from "@/lib/sameVisit";
 import { resolveRepeatLocation } from "@/lib/repeatLocationServer";
 import { requestsDedicatedCircuitPriceRange } from "@/lib/electrical/dedicatedCircuitPriceRange";
+import { requestsConditionalEstimate } from "@/lib/conditionalEstimate";
 
 // POST body: { serviceId, computedPriceCents, isPrimary, answersSnapshot,
 //              photos?: { url, label }[] }
@@ -194,6 +195,10 @@ export async function POST(req: Request) {
       },
       { status: 409 }
     );
+  }
+
+  if (resolved.conditionalEstimate && body.expectedEstimateMaximumCents !== resolved.priceCents) {
+    return NextResponse.json({ error: "ESTIMATE_CHANGED" }, { status: 409 });
   }
 
   // Only now — with the new line known to be addable — work out what has to
@@ -600,7 +605,7 @@ export async function GET(req: Request) {
     const storedAnswers = li.answersSnapshot && typeof li.answersSnapshot === "object" && !Array.isArray(li.answersSnapshot)
       ? li.answersSnapshot as Record<string, string>
       : {};
-    const priceIsMaximum = requestsDedicatedCircuitPriceRange(storedAnswers);
+    const priceIsMaximum = requestsDedicatedCircuitPriceRange(storedAnswers) || requestsConditionalEstimate(storedAnswers);
     // Unpriced lines are grouped separately from priced ones for the same
     // service — they're different states, and merging them would show a
     // quantity of two against a single price.

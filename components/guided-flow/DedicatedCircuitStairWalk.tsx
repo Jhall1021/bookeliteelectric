@@ -280,6 +280,7 @@ export default function DedicatedCircuitStairWalk({ storageKey, serviceSlug = "d
       : serviceSlug === "dedicated-120v-circuit-outlet" ? MODE
         : LEGACY_DEDICATED_MODE;
   const [answers, setAnswers] = useState<SwAnswers>({ distanceMethod: "feet" });
+  const showsPriceRange = mode.priceRange || Boolean(lowVoltageSlug && answers.openSpace === "unsure");
   const [at, setAt] = useState<SwScreen["id"]>("panel");
   const restored = useRef(false);
   // The flow engine's Back restores the answers from before this walk was
@@ -378,11 +379,11 @@ export default function DedicatedCircuitStairWalk({ storageKey, serviceSlug = "d
               </dl>
             </section>
             <section className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
-              <h3 className="text-xs font-bold uppercase tracking-[0.08em] text-emerald-800">{mode.priceRange ? "What happens next" : "We figured out"}</h3>
+              <h3 className="text-xs font-bold uppercase tracking-[0.08em] text-emerald-800">{showsPriceRange ? "What happens next" : "We figured out"}</h3>
               <StairWalkRouteDiagram answers={answers} mode={mode} />
-              {mode.priceRange ? (
+              {showsPriceRange ? (
                 <p className="mt-4 rounded-lg border border-emerald-100 bg-white/70 px-3 py-2 text-sm leading-6 text-slate">
-                  We’ll price this measured route two ways: through accessible unfinished space and through finished walls and ceilings.
+                  We’ll estimate this measured route through accessible unfinished space and through finished walls and ceilings.
                 </p>
               ) : (
                 <dl className="mt-4 grid gap-3">
@@ -399,7 +400,7 @@ export default function DedicatedCircuitStairWalk({ storageKey, serviceSlug = "d
           </div>
           {answers.wall === "unsure" ? <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-5 text-navy">You weren’t sure what the wall is made of, so we priced ordinary drywall. If it turns out to be plaster, brick or concrete, the electrician will show you any added price before starting.</p> : null}
           <p className="mt-4 rounded-xl bg-sky-50 px-4 py-3 text-xs leading-5 text-slate">If we need small openings in finished walls or ceilings, we keep the removed pieces and put them back in place. Patching and painting aren’t included.</p>
-          <button type="button" disabled={result.kind !== "PRICE_INPUTS"} onClick={() => { if (result.kind === "PRICE_INPUTS") send({ ...result.answers, [lowVoltageSlug ? `${lowVoltageSlug}_stair_walk` : dedicatedCategoryStairWalkMarkerKey(dedicatedCategorySlug)]: "complete" }); }} className="mt-5 w-full rounded-pill bg-electric py-3 font-semibold text-white transition hover:bg-electric-hover disabled:opacity-40">{mode.priceRange ? "Calculate my price range" : "Looks right — continue"}</button>
+          <button type="button" disabled={result.kind !== "PRICE_INPUTS"} onClick={() => { if (result.kind === "PRICE_INPUTS") send({ ...result.answers, [lowVoltageSlug ? `${lowVoltageSlug}_stair_walk` : dedicatedCategoryStairWalkMarkerKey(dedicatedCategorySlug)]: "complete" }); }} className="mt-5 w-full rounded-pill bg-electric py-3 font-semibold text-white transition hover:bg-electric-hover disabled:opacity-40">{showsPriceRange ? "Calculate my price range" : "Looks right — continue"}</button>
           <button type="button" onClick={startOver} className="mt-3 w-full text-center text-sm font-semibold text-slate hover:text-navy">Start over</button>
         </>
       ) : (

@@ -15,18 +15,12 @@ import {
   optionForStoredGuidedFlowAnswer,
   storedGuidedFlowReplay,
 } from "@/lib/guidedFlowStoredAnswer";
-import { doorwayAnswerKey } from "@/lib/electrical/doorwayRouting";
-import { STAIR_WALK_ROUTE_ANSWER_KEYS } from "@/lib/electrical/stairWalk";
+import { replaySupplementalAnswerKeys } from "@/lib/guidedFlowRouteAnswers";
 import { clearStairWalkDrafts } from "@/lib/electrical/stairWalkDraft";
-import { DEDICATED_HOME_ANSWER_KEYS } from "@/lib/electrical/dedicatedHomeProfile";
 import { EXTERIOR_GFCI_WALL_CONTINGENCY_TEXT } from "@/lib/electrical/exteriorWallContingency";
 import {
   mixedRouteTouchesExteriorWall,
   mixedRouteHasFinishedSection,
-  routeExteriorAnswerKey,
-  routeEndExteriorAnswerKey,
-  routeSectionsAnswerKey,
-  routeStartExteriorAnswerKey,
 } from "@/lib/electrical/mixedRouteSections";
 import {
   appendFinishedWallDisclosure,
@@ -57,6 +51,10 @@ import { INTERNAL_RECIPE_ONLY_SERVICE_SLUGS } from "@/lib/electrical/internalRec
 import { MAX_SAME_SCOPE_QUANTITY, repeatSameScopeLabel } from "@/lib/repeatSameScope";
 import { isSingleChoiceEntryAlias } from "@/lib/entryAlias";
 import { requestsDedicatedCircuitPriceRange } from "@/lib/electrical/dedicatedCircuitPriceRange";
+import {
+  canStartConditionalEstimate, CONDITIONAL_ESTIMATE_KEY, planConditionalEstimate,
+  requestsConditionalEstimate, type ConditionalEstimate,
+} from "@/lib/conditionalEstimate";
 
 type Props = {
   serviceSlug: string;
@@ -77,33 +75,6 @@ function answerDisclaimer(
   ], hasFinishedAccess(accessBySlot));
 }
 
-function replaySupplementalAnswerKeys(question: QuestionDTO): readonly string[] {
-  const keys = [doorwayAnswerKey(question.key)];
-  if (question.key === "dedicated_route_access") {
-    keys.push(...Object.values(DEDICATED_HOME_ANSWER_KEYS));
-    keys.push(
-      "dedicated_route_walk",
-      "dedicated_distance",
-      "dedicated_distance_doorway",
-      "dedicated_finish_ack",
-      routeExteriorAnswerKey("dedicated_distance"),
-      ...STAIR_WALK_ROUTE_ANSWER_KEYS,
-    );
-  }
-  if (["dedicated_distance", "new-coax-line_distance", "new-ethernet-line_distance"].includes(question.key)) {
-    keys.push(
-      routeSectionsAnswerKey(question.key),
-      routeExteriorAnswerKey(question.key),
-      routeStartExteriorAnswerKey(question.key),
-      routeEndExteriorAnswerKey(question.key),
-    );
-  }
-  // The concealed-route doorway checkbox also supplies the legacy obstacle
-  // answer so both the old tree and the new behind-the-scenes pricing agree.
-  if (question.key === "concealed_route_feet") keys.push("concealed_route_obstacles");
-  return keys;
-}
-
 function appendMixedRouteExteriorDisclaimer(disclaimer: string | null, answers: Record<string, string>): string | null {
   const withFinished = appendFinishedWallDisclosure([disclaimer], mixedRouteHasFinishedSection(answers));
   if (!mixedRouteTouchesExteriorWall(answers)) return withFinished;
@@ -113,8 +84,9 @@ function appendMixedRouteExteriorDisclaimer(disclaimer: string | null, answers: 
 type TerminalState =
   | { kind: "intro" }
   | { kind: "question"; question: QuestionDTO }
+  | { kind: "estimate_question"; question: QuestionDTO; accessBySlot: JobConfiguration["accessBySlot"]; label: string }
   | { kind: "resolved"; priceCents: number; disclaimer: string | null; addedCrewHours: number }
-  | { kind: "resolved_range"; lowPriceCents: number; highPriceCents: number }
+  | { kind: "resolved_range"; lowPriceCents: number; highPriceCents: number; estimate?: ConditionalEstimate }
   | { kind: "reroute"; serviceId: string; reason: string }
   | {
       kind: "troubleshooting";
@@ -523,7 +495,8 @@ export default function GuidedFlowEngine({ serviceSlug }: Props) {
           setAnswers(resyncedAnswers);
           setHistory([]);
           if (typeof body.current.customerNote === "string") setCustomerNote(body.current.customerNote);
-          if (flow) advanceFrom(flow.questions[0]?.id ?? null, startDisplayConfiguration(flow), resyncedAnswers);
+          if (requestsConditionalEstimate(resyncedAnswers)) showConditionalEstimate(resyncedAnswers);
+          else if (flow) advanceFrom(flow.questions[0]?.id ?? null, startDisplayConfiguration(flow), resyncedAnswers);
           setConflictNotice(true);
         }
       })
@@ -952,6 +925,12 @@ export default function GuidedFlowEngine({ serviceSlug }: Props) {
       if (value === null) delete newAnswers[key];
       else newAnswers[key] = value;
     }
+    if (flow && !flow.timeAndMaterials && !requestsDedicatedCircuitPriceRange(newAnswers)
+      && canStartConditionalEstimate(flow, question.key, option.value)) {
+      newAnswers[CONDITIONAL_ESTIMATE_KEY] = question.key;
+      continueConditionalEstimate(newAnswers);
+      return;
+    }
     setAnswers(newAnswers);
     persistAnswers(newAnswers);
 
@@ -985,10 +964,30 @@ export default function GuidedFlowEngine({ serviceSlug }: Props) {
     setState(result.state);
   }
 
+  function continueConditionalEstimate(nextAnswers: Record<string, string>) {
+    setAnswers(nextAnswers);
+    persistAnswers(nextAnswers);
+    showConditionalEstimate(nextAnswers);
+  }
+
+  function showConditionalEstimate(nextAnswers: Record<string, string>) {
+    if (!flow) return;
+    const plan = planConditionalEstimate(flow, nextAnswers);
+    if (plan.kind === "QUESTION") {
+      setState({ ...plan, kind: "estimate_question" });
+    } else if (plan.kind === "COMPLETE") {
+      setState({ kind: "server_pricing", answers: nextAnswers, then: { kind: "resolved", disclaimer: null } });
+    } else {
+      setState({ kind: "photo_review", blocking: true, floorPriceCents: null,
+        message: "We need a quick look to price all the possible outcomes.",
+        labels: ["Photo of the area where the work is needed", "A wider photo of the room"] });
+    }
+  }
+
   // Shared by the plain resolved path and the price-locked photo path — the
   // only difference is whether any photos ride along.
   async function addToVisit(
-    _priceCents: number,
+    priceCents: number,
     photos?: { url: string; label: string }[],
     quantity = 1,
   ) {
@@ -1008,6 +1007,7 @@ export default function GuidedFlowEngine({ serviceSlug }: Props) {
             answersSnapshot: customerNote.trim()
               ? { ...answers, customer_note: customerNote.trim() }
               : answers,
+            ...(requestsConditionalEstimate(answers) ? { expectedEstimateMaximumCents: priceCents } : {}),
             ...(index === 0 && photos && photos.length > 0 ? { photos } : {}),
           }),
         });
@@ -1018,8 +1018,12 @@ export default function GuidedFlowEngine({ serviceSlug }: Props) {
           // A server-priced service re-plans on write. If its economics or
           // approval changed after the price was shown, the server refuses to
           // store it and the homeowner sees a review — never the stale figure.
-          if (flow.pricingMethod === "DERIVED_RESOLVED_SCOPE" && res.status === 409) {
+          if ((flow.pricingMethod === "DERIVED_RESOLVED_SCOPE" || requestsConditionalEstimate(answers)) && res.status === 409) {
             const body = await res.json().catch(() => null);
+            if (body?.error === "ESTIMATE_CHANGED") {
+              showConditionalEstimate(answers);
+              return;
+            }
             if (body?.error === "REVIEW_REQUIRED") {
               setState({
                 kind: "photo_review",
@@ -1099,7 +1103,8 @@ export default function GuidedFlowEngine({ serviceSlug }: Props) {
 
   async function handleAddToVisit() {
     if (!flow || (state?.kind !== "resolved" && state?.kind !== "resolved_range")) return;
-    await addToVisit(state.kind === "resolved" ? state.priceCents : state.highPriceCents, undefined, sameScopeQuantity);
+    if (state.kind === "resolved_range") await addToVisit(state.highPriceCents);
+    else await addToVisit(state.priceCents, undefined, sameScopeQuantity);
   }
 
   // Server-priced route: the terminal answer was reached, so ask the server.
@@ -1115,7 +1120,8 @@ export default function GuidedFlowEngine({ serviceSlug }: Props) {
     const toReview = (message: string, labels: string[] = []) =>
       setState({ kind: "photo_review", blocking: true, message, floorPriceCents: null,
                  labels: labels.length > 0 ? labels : ["Photo of the area where the work is needed", "A wider photo of the room"] });
-    const wantsRange = requestsDedicatedCircuitPriceRange(pending.answers);
+    const isConditional = requestsConditionalEstimate(pending.answers);
+    const wantsRange = !isConditional && requestsDedicatedCircuitPriceRange(pending.answers);
     siteFetch(wantsRange ? "/api/price-range-evaluation" : "/api/price-evaluation", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1124,7 +1130,10 @@ export default function GuidedFlowEngine({ serviceSlug }: Props) {
       .then((r) => (r.ok ? r.json() : null))
       .then((ev) => {
         if (cancelled) return;
-        if (wantsRange && ev?.outcome === "PRICED_RANGE"
+        if (isConditional && ev?.outcome === "PRICED_RANGE" && ev.estimate) {
+          setState({ kind: "resolved_range", lowPriceCents: ev.estimate.low.priceCents,
+            highPriceCents: ev.estimate.high.priceCents, estimate: ev.estimate });
+        } else if (wantsRange && ev?.outcome === "PRICED_RANGE"
             && typeof ev.lowPriceCents === "number" && typeof ev.highPriceCents === "number") {
           setState({ kind: "resolved_range", lowPriceCents: ev.lowPriceCents, highPriceCents: ev.highPriceCents });
         } else if (ev?.outcome === "PRICED" && typeof ev.priceCents === "number") {
@@ -1239,6 +1248,8 @@ export default function GuidedFlowEngine({ serviceSlug }: Props) {
         serviceSlug={serviceSlug}
         directBook={directBook}
         mayNotQualify={mayNotQualify}
+        offersConditionalEstimate={!flow.timeAndMaterials && flow.questions.some((question) =>
+          question.options.some((option) => canStartConditionalEstimate(flow, question.key, option.value)))}
         disclaimer={flow.disclaimer}
         isAddOn={isAddOn}
         hasVisitItems={hasVisitItems}
@@ -1253,6 +1264,35 @@ export default function GuidedFlowEngine({ serviceSlug }: Props) {
         noteLabel="What should we tell the technician?"
         onContinue={directBook ? () => addToVisit(anchorPrice ?? 0) : startQuestions}
       />
+    );
+  }
+
+  if (state.kind === "estimate_question") {
+    return withBack(
+      <>
+        <p className="mb-3 rounded-card bg-sky-50 px-4 py-3 text-sm text-navy">
+          <span className="block font-semibold">For this estimate</span>
+          {state.label}
+        </p>
+        <QuestionStep
+          question={state.question}
+          answers={answers}
+          accessBySlot={state.accessBySlot}
+          isAddOn={isAddOn}
+          pricingMethod="DERIVED_RESOLVED_SCOPE"
+          serviceSlug={flow.slug}
+          routeDraftScope={guidedFlowSession?.id ?? "local"}
+          onAnswer={(option, supplemental) => {
+            pushHistory();
+            const next = { ...answers, [state.question.key]: option.value };
+            for (const [key, value] of Object.entries(supplemental ?? {})) {
+              if (value === null) delete next[key];
+              else next[key] = value;
+            }
+            continueConditionalEstimate(next);
+          }}
+        />
+      </>
     );
   }
 
@@ -1359,6 +1399,7 @@ export default function GuidedFlowEngine({ serviceSlug }: Props) {
         serviceName={flow.name}
         lowPriceCents={state.lowPriceCents}
         highPriceCents={state.highPriceCents}
+        estimate={state.estimate}
         busy={addingToVisit}
         onAddToVisit={handleAddToVisit}
       />

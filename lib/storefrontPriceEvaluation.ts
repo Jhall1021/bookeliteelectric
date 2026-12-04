@@ -21,9 +21,11 @@ import type { PrismaClient } from "@prisma/client";
 import { loadServiceForResolution } from "./routeResolver";
 import { findOpenVisit } from "./openVisit";
 import { planNewLine, type ExistingLine } from "./visitLinePlanning";
+import { requestsConditionalEstimate, type ConditionalEstimate } from "./conditionalEstimate";
 
 export type StorefrontPriceEvaluation =
   | { outcome: "PRICED"; priceCents: number }
+  | { outcome: "PRICED_RANGE"; estimate: ConditionalEstimate }
   | { outcome: "REVIEW"; message: string; photoLabels: string[] }
   | { outcome: "REROUTE"; targetServiceId: string }
   | { outcome: "UNAVAILABLE"; message: string };
@@ -58,7 +60,7 @@ export async function evaluateStorefrontPrice(
     // These installed services still use legacy pricing for their other
     // branches. Their visible-baseboard branch has its own measured package.
     || exposedLowVoltageRoute;
-  if (!serverPriced) {
+  if (!serverPriced && !requestsConditionalEstimate(input.answers as Record<string, string>)) {
     return { ok: false, refusal: { status: 400, error: "NOT_SERVER_PRICED" } };
   }
 
@@ -86,6 +88,7 @@ export async function evaluateStorefrontPrice(
   if (plan.kind === "UNRESOLVABLE") return { ok: true, evaluation: { outcome: "UNAVAILABLE", message: UNAVAILABLE_MESSAGE } };
 
   const r = plan.resolved;
+  if (r.status === "PRICED" && r.conditionalEstimate) return { ok: true, evaluation: { outcome: "PRICED_RANGE", estimate: r.conditionalEstimate } };
   if (r.status === "PRICED") return { ok: true, evaluation: { outcome: "PRICED", priceCents: r.priceCents } };
   if (r.status === "REROUTE") return { ok: true, evaluation: { outcome: "REROUTE", targetServiceId: r.targetServiceId } };
   if (r.status === "REVIEW") {

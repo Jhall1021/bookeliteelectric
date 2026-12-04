@@ -65,7 +65,7 @@ export function stairWalkToLowVoltageAnswers(answers: SwAnswers, serviceSlug: Lo
 
   const distanceKey = access === "exposed_baseboard" ? `${serviceSlug}_exposed_route_feet` : `${serviceSlug}_distance`;
   const mapped: Record<string, string> = {
-    [`${serviceSlug}_route_access`]: access,
+    [`${serviceSlug}_route_access`]: answers.openSpace === "unsure" ? "unsure" : access,
     [distanceKey]: String(routeFeet),
   };
   if (sections) mapped[routeSectionsAnswerKey(`${serviceSlug}_distance`)] = JSON.stringify(sections);
