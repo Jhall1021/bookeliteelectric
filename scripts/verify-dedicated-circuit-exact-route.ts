@@ -56,7 +56,7 @@ assert.match(distanceModel, /onPointerDown=\{handlePointerDown\("outlet"\)\}/);
 assert.match(distanceModel, /Will the new outlet be on an exterior-facing wall\?/);
 assert.match(distanceModel, /EXTERIOR_GFCI_WALL_CONTINGENCY_TEXT/);
 assert.match(questionStep, /isDedicatedCategoryStairWalkQuestion\(serviceSlug, question\.key\)/);
-assert.match(questionStep, /<DedicatedCircuitStairWalk serviceSlug=\{serviceSlug\} storageKey=\{stairWalkDraftStorageKey\(routeDraftScope, question\.id\)\} options=\{question\.options\} onAnswer=\{onAnswer\} \/>/);
+assert.match(questionStep, /<DedicatedCircuitStairWalk serviceSlug=\{serviceSlug\} storageKey=\{stairWalkDraftStorageKey\(routeDraftScope, question\.id\)\} options=\{question\.options\} onAnswer=\{onAnswer\}\s+allowTileEndpoint=/);
 assert.match(questionStep, /<DedicatedCircuitDistanceModel/);
 
 for (const label of [

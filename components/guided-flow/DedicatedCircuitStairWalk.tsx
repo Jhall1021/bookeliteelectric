@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { AnswerOptionDTO } from "@/lib/flow-types";
 import StairWalkRouteDiagram from "./StairWalkRouteDiagram";
@@ -39,12 +39,15 @@ import {
   DEDICATED_PRICE_RANGE_VALUE,
   dedicatedCircuitPriceRangeAnswers,
 } from "@/lib/electrical/dedicatedCircuitPriceRange";
+import { TILE_ENDPOINT_OPENINGS } from "@/lib/electrical/tileOutletLabor";
 import { routeSectionsAnswerKey } from "@/lib/electrical/mixedRouteSections";
 
 type Props = {
   /** Per-question key for this tab's remembered walk, so Back from the next question doesn't wipe it. */
   storageKey: string;
   serviceSlug?: DedicatedCategoryStairWalkSlug | LowVoltageStairWalkSlug;
+  allowTileEndpoint?: boolean;
+  endpointIsTile?: boolean;
   options: AnswerOptionDTO[];
   onAnswer: (option: AnswerOptionDTO, supplementalAnswers?: Record<string, string | null>) => void;
 };
@@ -269,16 +272,17 @@ function PartialFoundationField({ answers, field, mode, update }: { answers: SwA
   );
 }
 
-export default function DedicatedCircuitStairWalk({ storageKey, serviceSlug = "dedicated-120v-circuit-outlet", options, onAnswer }: Props) {
+export default function DedicatedCircuitStairWalk({ storageKey, serviceSlug = "dedicated-120v-circuit-outlet", allowTileEndpoint = false, endpointIsTile = false, options, onAnswer }: Props) {
   const site = useSiteOptional();
   const lowVoltageSlug = serviceSlug === "new-ethernet-line" || serviceSlug === "new-coax-line" ? serviceSlug : null;
   // The two service families are disjoint. This typed view is only consumed
   // in the non-low-voltage branch below.
   const dedicatedCategorySlug = serviceSlug as DedicatedCategoryStairWalkSlug;
-  const mode = serviceSlug === "new-ethernet-line" ? ETHERNET_MODE
+  const baseMode = serviceSlug === "new-ethernet-line" ? ETHERNET_MODE
     : serviceSlug === "new-coax-line" ? COAX_MODE
       : serviceSlug === "dedicated-120v-circuit-outlet" ? MODE
         : LEGACY_DEDICATED_MODE;
+  const mode = useMemo(() => ({ ...baseMode, tileEndpoint: allowTileEndpoint, wallFinishKnown: endpointIsTile }), [baseMode, allowTileEndpoint, endpointIsTile]);
   const [answers, setAnswers] = useState<SwAnswers>({ distanceMethod: "feet" });
   const showsPriceRange = mode.priceRange || Boolean(lowVoltageSlug && answers.openSpace === "unsure");
   const [at, setAt] = useState<SwScreen["id"]>("panel");
@@ -302,12 +306,18 @@ export default function DedicatedCircuitStairWalk({ storageKey, serviceSlug = "d
   }, [answers, storageKey]);
   const startOver = () => { writeSaved(storageKey, null); setAnswers({ distanceMethod: "feet" }); setAt("panel"); };
   const screens = stairWalkScreens(answers, mode);
+  const asksWallFinish = screens.some(({ id }) => id === "wall");
+  const cutsTile = allowTileEndpoint && (endpointIsTile
+    || (asksWallFinish ? answers.wall === "tile" : answers.tileOpenings !== undefined));
+  const tileCount = answers.tileOpenings ?? "1";
+  const validTileCount = Number.isSafeInteger(Number(tileCount)) && Number(tileCount) >= 1;
   const index = Math.max(0, screens.findIndex((screen) => screen.id === at));
   const screen = screens[index];
   const result = lowVoltageSlug
     ? stairWalkToLowVoltageAnswers({ ...answers, finishAck: "accepted" }, lowVoltageSlug)
     : stairWalkToDedicatedCategoryAnswers({ ...answers, finishAck: "accepted" }, dedicatedCategorySlug, mode);
 
+  const markerKey = lowVoltageSlug ? `${lowVoltageSlug}_stair_walk` : dedicatedCategoryStairWalkMarkerKey(dedicatedCategorySlug);
   const send = (mapped: Record<string, string>, withRange = mode.priceRange === true) => {
     const accessKey = lowVoltageSlug
       ? `${lowVoltageSlug}_route_access`
@@ -322,12 +332,17 @@ export default function DedicatedCircuitStairWalk({ storageKey, serviceSlug = "d
         }
       : high;
     const option = options.find((candidate) => candidate.value === high[accessKey]);
-    if (option) onAnswer(option, supplemental);
+    if (option) onAnswer(option, {
+      ...supplemental,
+      [TILE_ENDPOINT_OPENINGS]: cutsTile && mapped[markerKey] === "complete"
+        ? tileCount : null,
+    });
   };
   const goTo = (id: SwScreen["id"]) => { setAt(id); if (typeof window !== "undefined") window.scrollTo({ top: 0 }); };
   const next = () => goTo((screens[index + 1] ?? screen).id);
   const update = (patch: Partial<SwAnswers>, advanceWhenDone = false) => {
     const nextAnswers = pruneStairWalkAnswers({ ...answers, ...patch }, mode);
+    if (patch.wall !== undefined && patch.wall !== "tile") delete nextAnswers.tileOpenings;
     setAnswers(nextAnswers);
     const nextScreens = stairWalkScreens(nextAnswers, mode);
     const current = nextScreens.find((candidate) => candidate.id === at);
@@ -398,9 +413,23 @@ export default function DedicatedCircuitStairWalk({ storageKey, serviceSlug = "d
               )}
             </section>
           </div>
+          {allowTileEndpoint && !asksWallFinish && !endpointIsTile && (
+            <label className="mt-4 flex items-start gap-2 rounded-xl border border-cardline px-4 py-3 text-sm font-semibold text-navy">
+              <input type="checkbox" checked={cutsTile} onChange={(event) => update({ tileOpenings: event.target.checked ? "1" : undefined })} />
+              The new {lowVoltageSlug ? "jack" : "outlet"} needs an opening cut in tile over a hollow wall
+            </label>
+          )}
+          {cutsTile && (
+            <label className="mt-4 block text-sm font-semibold text-navy">
+              How many tile openings need to be cut?
+              <span className="mt-1 block text-xs font-normal text-slate">Include the opening for the new {lowVoltageSlug ? "jack" : "outlet"} and any additional tile openings on this run.</span>
+              <input type="number" min="1" step="1" value={tileCount} onChange={(event) => update({ tileOpenings: event.target.value })}
+                className="mt-2 block w-24 rounded-card border border-cardline px-3 py-2" />
+            </label>
+          )}
           {answers.wall === "unsure" ? <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-5 text-navy">You weren’t sure what the wall is made of, so we priced ordinary drywall. If it turns out to be plaster, brick or concrete, the electrician will show you any added price before starting.</p> : null}
           <p className="mt-4 rounded-xl bg-sky-50 px-4 py-3 text-xs leading-5 text-slate">If we need small openings in finished walls or ceilings, we keep the removed pieces and put them back in place. Patching and painting aren’t included.</p>
-          <button type="button" disabled={result.kind !== "PRICE_INPUTS"} onClick={() => { if (result.kind === "PRICE_INPUTS") send({ ...result.answers, [lowVoltageSlug ? `${lowVoltageSlug}_stair_walk` : dedicatedCategoryStairWalkMarkerKey(dedicatedCategorySlug)]: "complete" }); }} className="mt-5 w-full rounded-pill bg-electric py-3 font-semibold text-white transition hover:bg-electric-hover disabled:opacity-40">{showsPriceRange ? "Calculate my price range" : "Looks right — continue"}</button>
+          <button type="button" disabled={result.kind !== "PRICE_INPUTS" || (cutsTile && !validTileCount)} onClick={() => { if (result.kind === "PRICE_INPUTS") send({ ...result.answers, [markerKey]: result.answers[markerKey] ?? "complete" }); }} className="mt-5 w-full rounded-pill bg-electric py-3 font-semibold text-white transition hover:bg-electric-hover disabled:opacity-40">{showsPriceRange || cutsTile ? "Calculate my price range" : "Looks right — continue"}</button>
           <button type="button" onClick={startOver} className="mt-3 w-full text-center text-sm font-semibold text-slate hover:text-navy">Start over</button>
         </>
       ) : (

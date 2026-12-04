@@ -17,6 +17,7 @@ import { categorySlug, requireContractorCategory } from "@/lib/categories";
 import { sameVisitAvailable } from "@/lib/sameVisit";
 import { resolveRepeatLocation } from "@/lib/repeatLocationServer";
 import { requestsDedicatedCircuitPriceRange } from "@/lib/electrical/dedicatedCircuitPriceRange";
+import { requestsTileEndpointEstimate } from "@/lib/electrical/tileOutletLabor";
 import { requestsConditionalEstimate } from "@/lib/conditionalEstimate";
 
 // POST body: { serviceId, computedPriceCents, isPrimary, answersSnapshot,
@@ -605,7 +606,8 @@ export async function GET(req: Request) {
     const storedAnswers = li.answersSnapshot && typeof li.answersSnapshot === "object" && !Array.isArray(li.answersSnapshot)
       ? li.answersSnapshot as Record<string, string>
       : {};
-    const priceIsMaximum = requestsDedicatedCircuitPriceRange(storedAnswers) || requestsConditionalEstimate(storedAnswers);
+    const priceIsMaximum = requestsDedicatedCircuitPriceRange(storedAnswers) || requestsConditionalEstimate(storedAnswers)
+      || requestsTileEndpointEstimate(li.service.slug, storedAnswers);
     // Unpriced lines are grouped separately from priced ones for the same
     // service — they're different states, and merging them would show a
     // quantity of two against a single price.

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { dedicatedCircuitPriceRangeAnswers, requestsDedicatedCircuitPriceRange } from "@/lib/electrical/dedicatedCircuitPriceRange";
+import { type ConditionalEstimate } from "@/lib/conditionalEstimate";
 import { getSessionId } from "@/lib/session";
 import { requireSiteFromRequest, withSite } from "@/lib/siteRouting";
 import { evaluateStorefrontPrice } from "@/lib/storefrontPriceEvaluation";
@@ -42,6 +43,22 @@ export async function POST(req: Request) {
 
     if (!low.ok || !high.ok) {
       return NextResponse.json({ outcome: "UNAVAILABLE", message: "We need to take a quick look before confirming this range." });
+    }
+    const lowOutcome = low.evaluation;
+    const highOutcome = high.evaluation;
+    if (lowOutcome.outcome === "PRICED_RANGE" && highOutcome.outcome === "PRICED_RANGE") {
+      const openRoute = lowOutcome.estimate;
+      const finishedRoute = highOutcome.estimate;
+      if (finishedRoute.high.priceCents < openRoute.low.priceCents) {
+        return NextResponse.json({ outcome: "UNAVAILABLE", message: "We need to take a quick look before confirming this range." });
+      }
+      const estimate: ConditionalEstimate = {
+        question: "Wiring route and tile openings",
+        low: { priceCents: openRoute.low.priceCents, label: "Open attic or basement route with shorter tile cleanup" },
+        high: { priceCents: finishedRoute.high.priceCents, label: "Finished wall or ceiling route with longer tile cleanup" },
+        disclosures: [...new Set([...openRoute.disclosures, ...finishedRoute.disclosures])],
+      };
+      return NextResponse.json({ outcome: "PRICED_RANGE", estimate });
     }
     if (low.evaluation.outcome !== "PRICED" || high.evaluation.outcome !== "PRICED") {
       const review = low.evaluation.outcome === "REVIEW" ? low.evaluation

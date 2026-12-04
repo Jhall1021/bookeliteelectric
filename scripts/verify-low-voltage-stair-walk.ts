@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { lowVoltagePackage } from "../lib/electrical/circuitPackagePricing";
-import { stairWalkToLowVoltageAnswers, type LowVoltageStairWalkSlug } from "../lib/electrical/lowVoltageStairWalk";
+import { lowVoltageStairWalkMode, stairWalkToLowVoltageAnswers, type LowVoltageStairWalkSlug } from "../lib/electrical/lowVoltageStairWalk";
 import { stairWalkScreens, type SwAnswers } from "../lib/electrical/stairWalk";
 import { routeSectionsAnswerKey } from "../lib/electrical/mixedRouteSections";
 
@@ -73,6 +73,12 @@ for (const slug of ["new-ethernet-line", "new-coax-line"] as const) {
   assert.equal(result.answers[`${slug}_distance`], "35");
   assert.equal(result.answers[`${slug}_distance_doorway`], "1");
   assert.equal(lowVoltagePackage(slug, result.answers)?.routeFeet, 49);
+  const wallScreen = stairWalkScreens(finishedRoute, { ...lowVoltageStairWalkMode(slug), tileEndpoint: true })
+    .find(({ id }) => id === "wall");
+  const finish = wallScreen?.fields.find(({ key }) => key === "wall");
+  assert(finish?.kind === "choice" && finish.options.some(({ value }) => value === "tile"));
+  assert.equal(complete({ ...finishedRoute, wall: "tile" }, slug).answers[`${slug}_distance`], "35");
+  assert.equal(stairWalkToLowVoltageAnswers({ ...finishedRoute, wall: "masonry", finishAck: "accepted" }, slug).kind, "REVIEW");
   const uncertain = complete({ ...finishedRoute, openSpace: "unsure" }, slug);
   assert.equal(uncertain.answers[`${slug}_route_access`], "unsure");
   assert.equal(uncertain.answers[`${slug}_distance`], "35");

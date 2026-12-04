@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
-import { outletQuestionsWithTileChoice, TILE_OUTLET_OPENINGS, TILE_OUTLET_SURFACE, TILE_OUTLET_TASKS, tileOutletLaborHours } from "../lib/electrical/tileOutletLabor";
+import type { PrismaClient } from "@prisma/client";
+import { ELECTRICAL_ATOMIC_LABOR_OPERATIONS } from "../lib/electrical/atomicLabor";
+import { calculateCircuitPackage, circuitPackageFor } from "../lib/electrical/circuitPackagePricing";
+import { dedicatedCircuitPriceRangeAnswers } from "../lib/electrical/dedicatedCircuitPriceRange";
+import { CONCEALED_ROUTE_POLICY_KEYS } from "../lib/electrical/concealedRouteMaterialConfiguration";
+import { resolveRouteWithDerivedPricing } from "../lib/electrical/resolveWithDerivedPricing";
+import { replaySupplementalAnswerKeys } from "../lib/guidedFlowRouteAnswers";
+import { FIREPLACE_TILE_WALL, outletQuestionsWithTileChoice, TILE_ENDPOINT_OPENINGS, TILE_OUTLET_OPENINGS, TILE_OUTLET_SURFACE, TILE_OUTLET_TASKS, tileOutletLaborHours } from "../lib/electrical/tileOutletLabor";
 import { validateOperationDecisions } from "../lib/laborCalibrationPersistence";
 import { canStartConditionalEstimate, CONDITIONAL_ESTIMATE_KEY, planConditionalEstimate } from "../lib/conditionalEstimate";
 
@@ -124,4 +131,103 @@ for (const [openings, low, high] of [[1, 20, 25], [2, 25, 30], [3, 30, 35]]) {
 assert.equal(tileOutletLaborHours(1, []), null);
 assert.equal(tileOutletLaborHours(0, decisions), null);
 
-console.log("Conditional estimates cover both priced outcomes, ask only for missing facts, and keep measurements within their own routes.");
+async function verifyTileEndpoints() {
+  const settings = { crewHourRateCents: 20000, electricianHourRateCents: 18000, primaryMinimumCents: 100000,
+    roundingIncrementCents: 100, defaultPermitAdminCents: 0 };
+  const standardLabor = ELECTRICAL_ATOMIC_LABOR_OPERATIONS.map(({ key }) => ({
+    operationKey: key, hoursPerUnit: 0.01, source: "DIRECT",
+  }));
+  const fixtures = [
+    { slug: "dedicated-120v-circuit-outlet", accessKey: "dedicated_route_access", answers: {
+      dedicated_route_access: "finished", dedicated_distance: "10", dedicated_finish_ack: "accepted",
+      dedicated_equipment: "fridge_freezer",
+    } },
+    { slug: "electric-fireplace-circuit", accessKey: "fireplace_route_access", answers: {
+      fireplace_route_access: "unfinished_basement", fireplace_distance: "under_25",
+      fireplace_wall: FIREPLACE_TILE_WALL, fireplace_connection: "standard_plug", fireplace_amperage: "15a",
+    } },
+    ...["new-ethernet-line", "new-coax-line"].map((slug) => ({
+      slug, accessKey: `${slug}_route_access`,
+      answers: { [`${slug}_route_access`]: "accessible", [`${slug}_distance`]: "10" },
+    })),
+  ];
+  for (const { slug, accessKey, answers: fixtureAnswers } of fixtures) {
+    const answers = fixtureAnswers as Record<string, string>;
+    const pkg = circuitPackageFor(slug, answers);
+    assert(pkg, slug);
+    const isLowVoltage = slug === "new-ethernet-line" || slug === "new-coax-line";
+    const distanceKey = `${slug}_distance`;
+    const routeOptions = [...new Set([answers[accessKey], "accessible", "finished"])]
+      .map((value) => option(value, isLowVoltage ? distanceKey : null));
+    const routeQuestions = [question(accessKey, [...routeOptions, unsure])];
+    if (isLowVoltage) routeQuestions.push(distance(distanceKey));
+    const service = {
+      ...outlet, id: slug, slug, contractorId: "fixture", pricingMethod: "DERIVED_RESOLVED_SCOPE",
+      materialCostResolved: true, isPrimaryEligible: true, materialMultiplier: null, permitAdminCents: null,
+      otherDirectCostCents: null, requiresTechCount: 1,
+      questions: routeQuestions.map((q) => ({
+        ...q,
+        options: q.options.map((o) => ({ ...o, components: [], photoGroups: [], conditionalDisclaimers: [], requiredPhotoLabels: [] })),
+      })),
+    } as unknown as Parameters<typeof resolveRouteWithDerivedPricing>[1];
+    let approval: { approvedBasisFingerprint: string } | null = null;
+    let tileDecisions = decisions;
+    const db = {
+      contractor: { findUnique: async () => ({ pricingStrategy: "FLAT_RATE" }) },
+      pricingSettings: { findUnique: async () => settings },
+      contractorDerivedPricingApproval: { findUnique: async () => approval },
+      contractorLaborOperationDecision: { findMany: async (args: { where: { operationKey?: unknown } }) =>
+        args.where.operationKey ? tileDecisions : standardLabor },
+      contractorPolicyValue: {
+        findFirst: async () => ({ boundaries: [25, 50], resolvedAt: new Date(0) }),
+        findMany: async () => [
+          { key: CONCEALED_ROUTE_POLICY_KEYS.slackPerTermination, measurement: 1, resolvedAt: new Date(0) },
+          { key: CONCEALED_ROUTE_POLICY_KEYS.supportSpacing, measurement: 4, resolvedAt: new Date(0) },
+          { key: CONCEALED_ROUTE_POLICY_KEYS.supportAtEachTermination, choice: "YES", resolvedAt: new Date(0) },
+        ],
+      },
+      contractorMaterial: { findMany: async () => [...new Set([...pkg.materialRoles, "NM_CABLE_SUPPORT"])].map((key) => ({ canonicalMaterial: { key }, unitCostCents: 100 })) },
+    } as unknown as PrismaClient;
+    const standard = await calculateCircuitPackage(db, service, answers, true, false);
+    assert.equal(standard.kind, "PRICED", slug);
+    approval = { approvedBasisFingerprint: standard.basisFingerprint };
+    const tileAnswers = { ...answers, [TILE_ENDPOINT_OPENINGS]: "1" };
+    const tile = await resolveRouteWithDerivedPricing(db, service, tileAnswers, true, settings);
+    assert.equal(tile.status, "PRICED", slug);
+    assert(tile.conditionalEstimate, slug);
+    assert.equal(tile.conditionalEstimate.low.priceCents - standard.totalCents, 6000, slug);
+    assert.equal(tile.conditionalEstimate.high.priceCents - standard.totalCents, 7500, slug);
+    assert.equal(tile.config.estimatedMinutes, standard.estimatedMinutes + 25, slug);
+    assert.equal(tile.priceCents, tile.conditionalEstimate.high.priceCents);
+    const twoOpenings = await resolveRouteWithDerivedPricing(db, service, { ...tileAnswers, [TILE_ENDPOINT_OPENINGS]: "2" }, true, settings);
+    assert.equal(twoOpenings.status, "PRICED");
+    assert.equal(twoOpenings.priceCents - tile.priceCents, 1500, slug);
+    assert(replaySupplementalAnswerKeys({ key: accessKey }).includes(TILE_ENDPOINT_OPENINGS), slug);
+    if (slug === "dedicated-120v-circuit-outlet") {
+      const endpoints = dedicatedCircuitPriceRangeAnswers(tileAnswers);
+      assert.equal(endpoints.low[TILE_ENDPOINT_OPENINGS], "1");
+      assert.equal(endpoints.high[TILE_ENDPOINT_OPENINGS], "1");
+      const open = await resolveRouteWithDerivedPricing(db, service, endpoints.low, true, settings);
+      assert.equal(open.status, "PRICED", "reason" in open ? open.reason : slug);
+      assert(open.conditionalEstimate);
+    }
+    if (isLowVoltage) {
+      const uncertain = await resolveRouteWithDerivedPricing(db, service, {
+        ...tileAnswers, [accessKey]: "unsure", [CONDITIONAL_ESTIMATE_KEY]: accessKey,
+      }, true, settings);
+      assert.equal(uncertain.status, "PRICED");
+      assert(uncertain.conditionalEstimate?.low.label.includes("shorter cleanup"));
+      assert(uncertain.conditionalEstimate?.high.label.includes("longer cleanup"));
+    }
+    tileDecisions = [];
+    const missingTile = await resolveRouteWithDerivedPricing(db, service, tileAnswers, true, settings);
+    assert.notEqual(missingTile.status, "PRICED", slug);
+  }
+}
+
+verifyTileEndpoints().then(() => {
+  console.log("Conditional estimates cover both priced outcomes and apply shared tile labor to dedicated outlets, Ethernet and coax.");
+}).catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
