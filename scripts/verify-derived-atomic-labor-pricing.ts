@@ -45,6 +45,20 @@ ok(priced.kind === "PRICED" && tile.kind === "PRICED"
   && tile.totalCents - priced.totalCents === 6700,
 "tile labor enters the normal hourly formula and rounding before the estimate is shown");
 
+const minimum = { ...common, settingsRow: { ...basis.settings, primaryMinimumCents: 27500 },
+  atomicLabor: { kind: "READY" as const, hours: 0.5 } };
+const standardAtMinimum = priceDerivedScope(minimum);
+const tileAtMinimum = priceDerivedScope({ ...minimum, additionalLaborHours: 25 / 60 });
+ok(standardAtMinimum.kind === "PRICED" && tileAtMinimum.kind === "PRICED"
+  && tileAtMinimum.breakdown.minimumApplied
+  && Math.round(tileAtMinimum.laborHours * 60) === 55
+  && tileAtMinimum.totalCents - standardAtMinimum.totalCents === 8400,
+"tile labor is charged above the trip minimum and included in scheduling");
+const extraOpening = priceDerivedScope({ ...minimum, additionalLaborHours: 30 / 60 });
+ok(extraOpening.kind === "PRICED" && tileAtMinimum.kind === "PRICED"
+  && extraOpening.totalCents - tileAtMinimum.totalCents === 1600,
+"an additional tile opening increases the estimate when the standard labor is at the trip minimum");
+
 const missing = priceDerivedScope({
   ...common,
   atomicLabor: { kind: "INCOMPLETE", missingOperations: ["ELEC_SURFACE_RACEWAY_SUPPORT"], missingQuantities: [], invalidConditions: [] },
