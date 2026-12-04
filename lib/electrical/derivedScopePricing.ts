@@ -163,7 +163,7 @@ export function priceDerivedScope(input: DerivedScopeInput): DerivedScopeResult 
     );
   }
   laborHours *= input.laborMultiplier ?? 1;
-  laborHours += input.additionalLaborHours ?? 0;
+  const specialtyLaborHours = input.additionalLaborHours ?? 0;
 
   // The crew the price assumes. Derived pricing has no crew-selection input yet,
   // so this is the one-crew behavior compute() has always been given here —
@@ -236,6 +236,7 @@ export function priceDerivedScope(input: DerivedScopeInput): DerivedScopeResult 
     input.service,
     settings,
     input.context.isPrimary,
+    specialtyLaborHours,
   );
 
   if (breakdown.totalCents === null) {
@@ -252,7 +253,7 @@ export function priceDerivedScope(input: DerivedScopeInput): DerivedScopeResult 
     totalCents: breakdown.totalCents,
     basisFingerprint: input.currentBasisFingerprint,
     materialCostCents,
-    laborHours,
+    laborHours: laborHours + specialtyLaborHours,
     techCount,
   };
 }

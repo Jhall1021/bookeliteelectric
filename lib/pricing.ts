@@ -168,7 +168,8 @@ function compute(
   crewUnits: number,
   svc: ServicePricingInputs,
   settings: PricingSettings,
-  isPrimary: boolean
+  isPrimary: boolean,
+  specialtyLaborHours = 0,
 ): PriceBreakdown {
   const materialCost = svc.materialCostCents ?? 0;
   const multiplierIsOverride = svc.materialMultiplier != null;
@@ -215,8 +216,10 @@ function compute(
   // rides in every van as standard. crewUnits survives because a genuine
   // second van is a real thing — but it is 1 for every service in the
   // catalog, and normal staffing must never touch it.
-  const actualTechHours = hours * Math.max(crewUnits, 1);
-  const rawLabor = actualTechHours * laborRateForService(svc, settings);
+  const crews = Math.max(crewUnits, 1);
+  const rate = laborRateForService(svc, settings);
+  const actualTechHours = (hours + specialtyLaborHours) * crews;
+  const rawLabor = hours * crews * rate;
 
   // The minimum is a FLOOR on the first service, not a rule about short jobs.
   //
@@ -234,9 +237,10 @@ function compute(
   // a $50 TV mount can't be the reason a van is dispatched, and flooring it
   // would price it at the minimum.
   const minimumEligible = isPrimary && svc.isPrimaryEligible;
-  const laborCents = minimumEligible
+  const baseLaborCents = minimumEligible
     ? Math.max(rawLabor, settings.primaryMinimumCents)
     : rawLabor;
+  const laborCents = baseLaborCents + specialtyLaborHours * crews * rate;
 
   return {
     totalCents: roundUp(
@@ -868,7 +872,8 @@ export function suggestConfigurationPrice(
   config: JobConfiguration,
   svc: Pick<ServicePricingInputs, "materialMultiplier" | "permitAdminCents" | "otherDirectCostCents" | "isPrimaryEligible" | "laborCrewType">,
   settings: PricingSettings,
-  isPrimary = true
+  isPrimary = true,
+  specialtyLaborHours = 0,
 ): PriceBreakdown {
   return compute(
     config.fieldLaborHours,
@@ -885,7 +890,8 @@ export function suggestConfigurationPrice(
       laborCrewType: svc.laborCrewType,
     },
     settings,
-    isPrimary
+    isPrimary,
+    specialtyLaborHours,
   );
 }
 
