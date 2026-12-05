@@ -31,6 +31,12 @@ const UNKNOWN = /^(unsure|unknown|not_sure|dont_know|do_not_know|not_known)$/;
 const canContinueOrPrice = (option: Option) => option.routeAction === "CONTINUE"
   ? Boolean(option.nextQuestionId)
   : option.routeAction === "RESOLVE_INSTANT" || option.routeAction === "RESOLVE_ADJUSTED";
+
+const isPricedGaragePrep = (slug: string, questionKey: string, option: Option) =>
+  slug === "garage-door-opener-outlet"
+  && (questionKey === "garage_finished_route_confirm" || questionKey === "garage_emt_route_obstacles")
+  && option.routeAction === "PHOTO_REVIEW"
+  && option.photosBlockBooking === false;
 const offers = (question: Question | undefined, value: string) =>
   question?.options.some((option) => option.value === value && canContinueOrPrice(option));
 
@@ -65,7 +71,7 @@ function walk<Q extends Question>(service: Service<Q>, answers: Answers, stopBef
     if (!stopBefore && (UNKNOWN.test(answer)
       || (isTileOutletSurfaceQuestion(question.key) && scenariosFor(service, question, answer).length > 0)
       || (question.key === FIXTURE_HEIGHT_LIMIT_KEY && answer === FIXTURE_HEIGHT_WITHIN_LIMIT))) return { kind: "UNKNOWN" as const, question };
-    if (!canContinueOrPrice(option)) break;
+    if (!canContinueOrPrice(option) && !isPricedGaragePrep(service.slug, question.key, option)) break;
     consumedKeys.add(question.key);
     for (const key of replaySupplementalAnswerKeys(question)) consumedKeys.add(key);
     if (option.accessClassification) {
