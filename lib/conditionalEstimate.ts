@@ -7,6 +7,8 @@ import { legacyLowVoltageDistanceBand } from "./electrical/lowVoltageDistance";
 import { FIXTURE_HEIGHT_LIMIT_KEY, FIXTURE_HEIGHT_WITHIN_LIMIT, fixtureHeightScenarios } from "./electrical/fixtureHeightEstimate";
 import { TILE_OUTLET_SURFACE, isTileOutletSurfaceQuestion, isTileOutletEstimateSurface } from "./electrical/tileOutletLabor";
 
+import { QUAD_OUTLET_SLUG, QUAD_OUTLET_WALL } from "./electrical/quadOutlet";
+
 export const CONDITIONAL_ESTIMATE_KEY = "conditional_estimate_question";
 
 type Answers = Record<string, string>;
@@ -100,7 +102,8 @@ function scenariosFor<Q extends Question>(service: Service<Q>, question: Q, valu
       overrides: { fixture_height: option.value },
     }));
   }
-  if (service.slug === "new-120v-outlet" && service.pricingMethod === "DERIVED_RESOLVED_SCOPE"
+  const quadWall = service.slug === QUAD_OUTLET_SLUG && question.key === QUAD_OUTLET_WALL;
+  if ((service.slug === "new-120v-outlet" || quadWall) && service.pricingMethod === "DERIVED_RESOLVED_SCOPE"
     && isTileOutletSurfaceQuestion(question.key) && isTileOutletEstimateSurface(value)
     && (question.key === TILE_OUTLET_SURFACE || value !== "other_finish")
     && question.options.some((option) => option.value === value && option.routeAction === "PHOTO_REVIEW")
@@ -109,7 +112,7 @@ function scenariosFor<Q extends Question>(service: Service<Q>, question: Q, valu
     return [
       value === "tile"
         ? { label: "Tile cutting with a shorter cleanup", overrides, tileCleanup: "low" }
-        : { label: "A standard outlet opening can be cut", overrides },
+        : { label: quadWall ? "The opening can be enlarged in drywall" : "A standard outlet opening can be cut", overrides },
       { label: value === "tile" ? "Tile cutting with a longer cleanup" : "The opening requires cutting tile", overrides, tileCleanup: "high" },
     ];
   }

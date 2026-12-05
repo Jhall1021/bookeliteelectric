@@ -1,8 +1,10 @@
+import { QUAD_OUTLET_WALL } from "./quadOutlet";
+
 export const TILE_OUTLET_SURFACE = "outlet_accessible_wall_surface";
 export const CONCEALED_TILE_OUTLET_SURFACE = "concealed_wall_surface";
 
 export function isTileOutletSurfaceQuestion(key: string): boolean {
-  return key === TILE_OUTLET_SURFACE || key === CONCEALED_TILE_OUTLET_SURFACE;
+  return key === TILE_OUTLET_SURFACE || key === CONCEALED_TILE_OUTLET_SURFACE || key === QUAD_OUTLET_WALL;
 }
 
 export const TILE_OUTLET_OPENINGS = "outlet_tile_openings";

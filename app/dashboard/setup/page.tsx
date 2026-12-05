@@ -17,6 +17,7 @@ import TradePanel from "./TradePanel";
 import PricingFoundationPanel, { type ServicePricing } from "./PricingFoundationPanel";
 import LaborSetupPanel, { type LaborSetupOperation } from "./LaborSetupPanel";
 import TileOutletLaborSetup from "./TileOutletLaborSetup";
+import { QUAD_OUTLET_SLUG } from "@/lib/electrical/quadOutlet";
 import { TILE_OUTLET_TASKS, supportsTileEndpoint } from "@/lib/electrical/tileOutletLabor";
 import type { ServiceLaborReviewRow } from "./ServiceLaborReviewPanel";
 import { projectElectricalServiceLabor } from "@/lib/electrical/laborServiceApproval";
@@ -475,7 +476,7 @@ export default async function SetupPage({
           loadStandardScopeLaborFacts(db, ctx.contractorId),
         ]);
         const offeredSlugs = new Set(offeredServices.map((service) => service.slug));
-        if (offeredSlugs.has("new-120v-outlet") || [...offeredSlugs].some(supportsTileEndpoint)) {
+        if (offeredSlugs.has(QUAD_OUTLET_SLUG) || offeredSlugs.has("new-120v-outlet") || [...offeredSlugs].some(supportsTileEndpoint)) {
           tileOutletDecisions = savedDecisions.filter((decision) => TILE_OUTLET_TASKS.some(({ key }) => key === decision.operationKey));
         }
         const affectedServicesByOperation = new Map<string, Set<string>>();

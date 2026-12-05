@@ -1,4 +1,5 @@
 import type { LaborCalibrationGroup, LaborOperation, LaborRecipe } from "../laborOperations";
+import { QUAD_OUTLET_OPERATIONS, QUAD_OUTLET_RECIPE } from "./quadOutlet";
 import { TILE_OUTLET_TASKS } from "./tileOutletLabor";
 
 const partial = (observationId: string, note: string) => ({ observationId, scope: "PARTIAL" as const, note });
@@ -8,6 +9,7 @@ const direct = (observationId: string, materialSystem: string, normalizedLaborHo
 
 /** First physical-operation family: branch wiring and recessed lighting. */
 export const ELECTRICAL_ATOMIC_LABOR_OPERATIONS: LaborOperation[] = [
+  ...QUAD_OUTLET_OPERATIONS,
   ...TILE_OUTLET_TASKS.map((task): LaborOperation => ({
     key: task.key, trade: "electrical", name: task.name, unit: "each",
     includes: task.per === "opening" ? "Cut the tile layer for one standard outlet-box opening." : "One allowance for the tile work on this job.",
@@ -840,6 +842,7 @@ const c = (operationKey: string, value: number, condition?: string) => ({ operat
 const m = (operationKey: string, fact: string, condition?: string) => ({ operationKey, quantity: { kind: "measurement" as const, fact, unit: "ft" as const }, condition });
 
 export const ELECTRICAL_ATOMIC_LABOR_RECIPES: LaborRecipe[] = [
+  QUAD_OUTLET_RECIPE,
   {
     key: "ELECTRICAL_SURFACE_RACEWAY_ROUTE", trade: "electrical",
     appliesTo: ["ELEC_ROUTE_SURFACE_MOUNTED", "SURFACE_ROUTE_FT", "SURFACE_ROUTE_INSIDE_CORNER", "SURFACE_ROUTE_OUTSIDE_CORNER", "SURFACE_ROUTE_FLAT_CORNER", "SURFACE_DEVICE_BOX_OUTLET"],
