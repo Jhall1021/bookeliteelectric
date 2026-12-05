@@ -1,4 +1,10 @@
 export const TILE_OUTLET_SURFACE = "outlet_accessible_wall_surface";
+export const CONCEALED_TILE_OUTLET_SURFACE = "concealed_wall_surface";
+
+export function isTileOutletSurfaceQuestion(key: string): boolean {
+  return key === TILE_OUTLET_SURFACE || key === CONCEALED_TILE_OUTLET_SURFACE;
+}
+
 export const TILE_OUTLET_OPENINGS = "outlet_tile_openings";
 
 export const FIREPLACE_TILE_WALL = "tile_over_hollow";
@@ -65,6 +71,15 @@ export function outletQuestionsWithTileChoice<Q extends { key: string; helpText:
   }
   if (slug !== "new-120v-outlet") return questions;
   return questions.map((question) => {
+    if (question.key === CONCEALED_TILE_OUTLET_SURFACE && pricingMethod === "DERIVED_RESOLVED_SCOPE") {
+      return {
+        ...question,
+        helpText: "Choose the finish at the new outlet. The tile estimate covers a standard outlet opening in tile over a hollow wall.",
+        options: question.options.map((option) => option.value === "tile"
+          ? { ...option, label: "Tile over a hollow wall" }
+          : option),
+      };
+    }
     if (question.key !== TILE_OUTLET_SURFACE || question.options.some((option) => option.value === "tile")) return question;
     const other = question.options.find((option) => option.value === "other_finish");
     if (!other) return question;

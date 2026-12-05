@@ -10,6 +10,7 @@ type Props = {
   serviceName: string;
   serviceId: string;
   labels: string[];
+  photosOptional?: boolean;
   /** Safety instructions from the photo groups used — shown once, not per label. */
   safetyNotes?: string[];
   /** Running total at the point the flow stopped — a floor, never an estimate. */
@@ -33,6 +34,7 @@ export default function PhotoReviewNotice({
   serviceName,
   serviceId,
   labels,
+  photosOptional = false,
   safetyNotes = [],
   floorPriceCents,
   note = "",
@@ -53,7 +55,7 @@ export default function PhotoReviewNotice({
   const [error, setError] = useState<string | null>(null);
 
   const allPhotosSelected = labels.every((label) => files[label]);
-  const canSubmit = allPhotosSelected && contact.name && contact.email && !submitting;
+  const canSubmit = (photosOptional || allPhotosSelected) && contact.name && contact.email && !submitting;
 
   function handleFileChange(label: string, file: File | null) {
     setFiles((prev) => ({ ...prev, [label]: file }));
@@ -93,24 +95,24 @@ export default function PhotoReviewNotice({
         }),
       });
 
-      if (!res.ok) throw new Error("Could not submit your photos");
-      const data = await res.json();
+      if (!res.ok) throw new Error("Could not submit your request");
       // Back to the visit, not away from it. This used to land on a quote
       // page, which ended the session — anything already in the cart was
       // abandoned, and a first-time customer left with nothing booked.
       router.push(`${base}/my-visit`);
     } catch (err) {
-      setError("Something went wrong uploading your photos. Please try again.");
+      setError("We couldn’t submit your request. Please try again.");
       setSubmitting(false);
     }
   }
 
   return (
     <div className="rounded-card border border-cardline bg-white p-8 shadow-card">
-      <h2 className="font-display text-xl font-bold text-navy">We can price this remotely.</h2>
+      <h2 className="font-display text-xl font-bold text-navy">{photosOptional ? "Let’s confirm what the job needs" : "We can price this remotely."}</h2>
       <p className="mt-2 text-sm text-slate">
-        Your answers for {serviceName} mean we need a few photos to confirm the price — no
-        estimate visit required. {pcopy.photoReviewPromise}
+        {photosOptional
+          ? `Send us your contact details for ${serviceName}. We’ll confirm the next step and let you know if we need to see the job in person. Photos are optional.`
+          : `Your answers for ${serviceName} mean we need a few photos to confirm the price. ${pcopy.photoReviewPromise}`}
       </p>
 
       {/* Half of what makes a quote easy is the sentence the customer would
@@ -144,7 +146,7 @@ export default function PhotoReviewNotice({
       <div className="mt-6 space-y-4">
         {labels.map((label) => (
           <div key={label}>
-            <label className="text-sm font-medium text-navy">{label}</label>
+            <label className="text-sm font-medium text-navy">{label}{photosOptional ? " (optional)" : ""}</label>
             {/* No `capture` attribute on purpose. Setting it (this used to
                 be capture="environment") makes mobile browsers jump straight
                 into the camera and removes the option to pick an existing
@@ -205,10 +207,10 @@ export default function PhotoReviewNotice({
         disabled={!canSubmit}
         className="mt-6 w-full rounded-pill bg-electric py-3.5 font-semibold text-white transition hover:bg-electric-hover disabled:opacity-40"
       >
-        {submitting ? "Submitting..." : "Submit for Review"}
+        {submitting ? "Submitting..." : photosOptional ? "Request a follow-up" : "Submit for Review"}
       </button>
       <p className="mt-3 text-xs text-slate">
-        {pcopy.photoReviewEmailPromise}
+        {photosOptional ? "We’ll follow up using the contact details you provide." : pcopy.photoReviewEmailPromise}
       </p>
     </div>
   );

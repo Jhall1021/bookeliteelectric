@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import type { ServiceFlowDTO } from "@/lib/flow-types";
 import { outletQuestionsWithUnknownLoadEstimate } from "@/lib/electrical/outletLoad";
 import { outletQuestionsWithTileChoice } from "@/lib/electrical/tileOutletLabor";
+import { questionsWithFixtureHeightEstimate } from "@/lib/electrical/fixtureHeightEstimate";
 import { requireSiteFromRequest, withSite } from "@/lib/siteRouting";
 import {
   categoryIcon,
@@ -240,7 +241,7 @@ export async function GET(req: Request, { params }: { params: { slug: string } }
           estimateApproved: service.estimateApprovedAt !== null,
         }
       : null,
-    questions: outletQuestionsWithTileChoice(service.slug, questions, service.pricingMethod).map((q) => ({
+    questions: questionsWithFixtureHeightEstimate(outletQuestionsWithTileChoice(service.slug, questions, service.pricingMethod)).map((q) => ({
       id: q.id,
       key: q.key,
       prompt: q.prompt,

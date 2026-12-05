@@ -46,6 +46,7 @@ import {
 import { findTroubleshootingService } from "./troubleshooting";
 import { outletQuestionsWithUnknownLoadEstimate } from "./electrical/outletLoad";
 import { outletQuestionsWithTileChoice } from "./electrical/tileOutletLabor";
+import { questionsWithFixtureHeightEstimate } from "./electrical/fixtureHeightEstimate";
 import { LEGACY_ETHERNET_FINISHED_COMPONENT, legacyLowVoltageDistanceBand } from "./electrical/lowVoltageDistance";
 import {
   disclaimerIsActive,
@@ -101,11 +102,7 @@ export type ResolvedRoute =
       floorPriceCents: number | null;
       isPrimary: boolean;
       config: JobConfiguration;
-      /**
-       * Set only on the derived-pricing sentinel, so a derived PRICED verdict
-       * can carry the same disclaimers and consumed answers a legacy one does.
-       * Optional: no existing REVIEW path sets or reads them.
-       */
+      /** Carries the route terms through the derived-pricing sentinel. */
       disclaimers?: string[];
       consumed?: { key: string; value: string; label: string }[];
     }
@@ -261,7 +258,7 @@ export async function loadServiceForResolution(db: PrismaClient, serviceId: stri
 
   return {
     ...service,
-    questions: outletQuestionsWithTileChoice(service.slug, await outletQuestionsWithUnknownLoadEstimate(db, service), service.pricingMethod),
+    questions: questionsWithFixtureHeightEstimate(outletQuestionsWithTileChoice(service.slug, await outletQuestionsWithUnknownLoadEstimate(db, service), service.pricingMethod)),
     ownComponents,
     ownMaterialCosts,
     troubleshootingServiceId,
@@ -824,6 +821,7 @@ export function resolveRoute(
         floorPriceCents: floor,
         isPrimary,
         config,
+        consumed,
       };
     }
 
