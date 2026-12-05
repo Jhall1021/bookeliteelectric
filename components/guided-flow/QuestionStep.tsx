@@ -14,6 +14,7 @@ import DedicatedCircuitStairWalk from "@/components/guided-flow/DedicatedCircuit
 import DedicatedCircuitDistanceModel from "@/components/guided-flow/DedicatedCircuitDistanceModel";
 import { DestinationDevice as RouteDiagramDevice } from "@/components/guided-flow/StairWalkRouteDiagram";
 import { doorwayAnswerKey, measurementCanCrossDoorway } from "@/lib/electrical/doorwayRouting";
+import { roughRouteDistanceBands } from "@/lib/roughRouteDistance";
 import { FIREPLACE_TILE_WALL, supportsTileEndpoint, TILE_OUTLET_OPENINGS, TILE_OUTLET_SURFACE, isTileOutletEstimateSurface } from "@/lib/electrical/tileOutletLabor";
 import {
   FINISHED_WALL_METHOD_DISCLOSURE,
@@ -79,6 +80,7 @@ function BackToBackOutletDiagram() {
 }
 
 type Props = {
+  allowRoughDistance?: boolean;
   question: QuestionDTO;
   /**
    * Answers collected so far. Needed because a conditional component's price
@@ -108,10 +110,11 @@ type Props = {
   onAnswer: (option: AnswerOptionDTO, supplementalAnswers?: Record<string, string | null>) => void;
 };
 
-export default function QuestionStep({ question, answers, accessBySlot, isAddOn, pricingMethod, serviceSlug = "", routeDraftScope = "local", onAnswer }: Props) {
+export default function QuestionStep({ question, answers, accessBySlot, isAddOn, allowRoughDistance = true, pricingMethod, serviceSlug = "", routeDraftScope = "local", onAnswer }: Props) {
   const pcopy = usePricingCopy();
   const [text, setText] = useState("");
   const [doorwayChecked, setDoorwayChecked] = useState(false);
+  const [showRoughDistance, setShowRoughDistance] = useState(false);
   const [tileOpenings, setTileOpenings] = useState("1");
   const [routeSections, setRouteSections] = useState<RouteSection[]>(initialRouteSections("accessible"));
   const [routeBuildingComplete, setRouteBuildingComplete] = useState(false);
@@ -125,6 +128,7 @@ export default function QuestionStep({ question, answers, accessBySlot, isAddOn,
   useEffect(() => {
     setText("");
     setTileOpenings(answers[TILE_OUTLET_OPENINGS] ?? "1");
+    setShowRoughDistance(false);
     const selected = question.key === "dedicated_distance"
       ? answers.dedicated_route_access
       : answers[question.key.replace(/_distance$/, "_route_access")];
@@ -274,6 +278,7 @@ export default function QuestionStep({ question, answers, accessBySlot, isAddOn,
     // NUMBER answer is valid.
     const first = question.options.find(o => !isNumericUnknownOption(o));
     const unknown = question.inputType === "NUMBER" ? question.options.find(isNumericUnknownOption) : undefined;
+    const roughBands = allowRoughDistance ? roughRouteDistanceBands(question) : [];
     const required = question.options.length > 0 && !first?.value?.startsWith("optional");
     const doorwaySupported = question.inputType === "NUMBER" && measurementCanCrossDoorway({
       questionKey: question.key,
@@ -411,8 +416,26 @@ export default function QuestionStep({ question, answers, accessBySlot, isAddOn,
         >
           Continue
         </button>
-        {unknown && (
-          <button type="button" onClick={() => onAnswer(unknown)}
+        {unknown && showRoughDistance && roughBands.length > 0 && (
+          <fieldset className="mt-4 rounded-card border border-cardline p-4">
+            <legend className="px-1 text-sm font-semibold text-navy">About how far is it?</legend>
+            <p className="text-sm text-slate">Choose the closest range. A normal walking step is about 2½ feet.</p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              {roughBands.map((band) => (
+                <button key={band.value} type="button" disabled={asksTileOpenings && !validTileOpenings}
+                  onClick={() => onAnswer({ ...unknown, value: band.value }, supplementalAnswers)}
+                  className="rounded-xl border border-cardline px-3 py-2 text-sm font-semibold text-navy hover:border-electric disabled:opacity-50">
+                  {band.label}
+                </button>
+              ))}
+            </div>
+            <button type="button" onClick={() => onAnswer(unknown)} className="mt-3 text-sm text-slate hover:text-navy">
+              I still can’t estimate it
+            </button>
+          </fieldset>
+        )}
+        {unknown && !showRoughDistance && (
+          <button type="button" onClick={() => roughBands.length ? setShowRoughDistance(true) : onAnswer(unknown)}
             className="mt-2 w-full text-center text-sm text-slate hover:text-navy">
             {unknown.label}
           </button>

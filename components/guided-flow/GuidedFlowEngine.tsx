@@ -35,6 +35,7 @@ import PriceRangeConfirmationCard from "./PriceRangeConfirmationCard";
 import EstimateRangeCard from "./EstimateRangeCard";
 import { estimateRange } from "@/lib/timeAndMaterials";
 import RerouteNotice from "./RerouteNotice";
+import { hasUncertainAnswer } from "@/lib/uncertainAnswerReview";
 import PhotoReviewNotice from "./PhotoReviewNotice";
 import PricedPhotoReview from "./PricedPhotoReview";
 import RepeatLocationStep from "./RepeatLocationStep";
@@ -556,6 +557,15 @@ export default function GuidedFlowEngine({ serviceSlug }: Props) {
 
   function startQuestions() {
     if (!flow) return;
+    if (requestsConditionalEstimate(answers) && planConditionalEstimate(flow, answers).kind !== "UNAVAILABLE") {
+      if (state) {
+        const before = answersBeforeGuidedFlow(flow.questions, answers, replaySupplementalAnswerKeys);
+        delete before[CONDITIONAL_ESTIMATE_KEY];
+        setHistory((history) => [...history, { state, config, answers: before }]);
+      }
+      showConditionalEstimate(answers);
+      return;
+    }
     if (flow.questions.length > 0) {
       // A partial saved session may auto-replay several answers. The intro's
       // snapshot must represent the state BEFORE those answers, just as it
@@ -1284,6 +1294,7 @@ export default function GuidedFlowEngine({ serviceSlug }: Props) {
           isAddOn={isAddOn}
           pricingMethod="DERIVED_RESOLVED_SCOPE"
           serviceSlug={flow.slug}
+          allowRoughDistance={!flow.timeAndMaterials && (flow.bookingType === "INSTANT" || flow.bookingType === "ADJUSTED")}
           routeDraftScope={guidedFlowSession?.id ?? "local"}
           onAnswer={(option, supplemental) => {
             pushHistory();
@@ -1309,6 +1320,7 @@ export default function GuidedFlowEngine({ serviceSlug }: Props) {
           isAddOn={isAddOn}
           pricingMethod={flow.pricingMethod}
           serviceSlug={flow.slug}
+          allowRoughDistance={!flow.timeAndMaterials && (flow.bookingType === "INSTANT" || flow.bookingType === "ADJUSTED")}
           routeDraftScope={guidedFlowSession?.id ?? "local"}
           onAnswer={(option, supplementalAnswers) => handleAnswer(state.question, option, supplementalAnswers)}
         />
@@ -1537,6 +1549,7 @@ export default function GuidedFlowEngine({ serviceSlug }: Props) {
       <PhotoReviewNotice
         labels={state.labels}
         safetyNotes={state.safetyNotes}
+        photosOptional={hasUncertainAnswer(answers) || state.labels.length === 0}
         floorPriceCents={state.floorPriceCents}
         note={customerNote}
         onNoteChange={setCustomerNote}

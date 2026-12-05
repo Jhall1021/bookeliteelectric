@@ -1,4 +1,9 @@
 import assert from "node:assert/strict";
+import type { RangeOption } from "../lib/numericRouteRanges";
+import { BATH_FAN_FIT_LABOR_KEYS, bathFanFitLaborHours } from "../lib/electrical/bathFanFitEstimate";
+import { FIXTURE_HEIGHT_LIMIT_KEY, FIXTURE_HEIGHT_WITHIN_LIMIT, questionsWithFixtureHeightEstimate } from "../lib/electrical/fixtureHeightEstimate";
+import { roughRouteDistanceBands } from "../lib/roughRouteDistance";
+import { hasUncertainAnswer } from "../lib/uncertainAnswerReview";
 import type { PrismaClient } from "@prisma/client";
 import { ELECTRICAL_ATOMIC_LABOR_OPERATIONS } from "../lib/electrical/atomicLabor";
 import { calculateCircuitPackage, circuitPackageFor } from "../lib/electrical/circuitPackagePricing";
@@ -10,7 +15,9 @@ import { FIREPLACE_TILE_WALL, outletQuestionsWithTileChoice, TILE_ENDPOINT_OPENI
 import { validateOperationDecisions } from "../lib/laborCalibrationPersistence";
 import { canStartConditionalEstimate, CONDITIONAL_ESTIMATE_KEY, planConditionalEstimate } from "../lib/conditionalEstimate";
 
-function option(value: string, nextQuestionId: string | null = null, routeAction = nextQuestionId ? "CONTINUE" : "RESOLVE_INSTANT") {
+type TestOption = RangeOption & { label: string; nextQuestionId: string | null; routeAction: string };
+
+function option(value: string, nextQuestionId: string | null = null, routeAction = nextQuestionId ? "CONTINUE" : "RESOLVE_INSTANT"): TestOption {
   return { value, label: value, nextQuestionId, routeAction, numberAtLeast: null, numberAtMost: null };
 }
 
@@ -131,6 +138,94 @@ for (const [openings, low, high] of [[1, 20, 25], [2, 25, 30], [3, 30, 35]]) {
 assert.equal(tileOutletLaborHours(1, []), null);
 assert.equal(tileOutletLaborHours(0, decisions), null);
 
+const realQuestion = (q: ReturnType<typeof question>) => ({
+  ...q, helpText: null,
+  options: q.options.map((o) => ({ ...o, id: `${q.key}-${o.value}` })),
+});
+const height = realQuestion(question("fixture_height", [
+  ...["under_10", "11_12", "13_14"].map((value) => option(value, "height_route")),
+  option("over_14_or_unsure", null, "REMOTE_QUOTE"),
+]));
+const heightQuestions = questionsWithFixtureHeightEstimate([
+  height, realQuestion(question("height_route", [option("direct")])),
+]);
+const heightService = service("new-ceiling-light", heightQuestions);
+assert(heightQuestions[0].options.some(({ value, nextQuestionId }) => value === "check_height_limit" && nextQuestionId === heightQuestions.at(-1)?.id));
+assert.deepEqual(heightQuestions[0].options.find(({ value }) => value === "over_14_or_unsure")?.routeAction, "REMOTE_QUOTE");
+const heightAnswers = { fixture_height: "check_height_limit", [FIXTURE_HEIGHT_LIMIT_KEY]: FIXTURE_HEIGHT_WITHIN_LIMIT,
+  [CONDITIONAL_ESTIMATE_KEY]: FIXTURE_HEIGHT_LIMIT_KEY, height_route: "direct" };
+const heightPlan = planConditionalEstimate(heightService, heightAnswers);
+assert.equal(heightPlan.kind, "COMPLETE");
+assert.deepEqual(heightPlan.scenarios.map(({ answers }) => answers.fixture_height), ["under_10", "11_12", "13_14"]);
+assert.equal(planConditionalEstimate(heightService, { ...heightAnswers, fixture_height: "under_10" }).kind, "UNAVAILABLE");
+assert.equal(planConditionalEstimate(heightService, { ...heightAnswers, [FIXTURE_HEIGHT_LIMIT_KEY]: "cannot_confirm" }).kind, "UNAVAILABLE");
+
+const concealedWall = service("new-120v-outlet", [
+  question("concealed_wall_surface", [option("drywall", "obstacles"), option("tile", null, "PHOTO_REVIEW"), option("stone", null, "PHOTO_REVIEW"), unsure]),
+  question("obstacles", [option("clear")]),
+]);
+const concealedPlan = planConditionalEstimate({ ...concealedWall, pricingMethod: "DERIVED_RESOLVED_SCOPE" }, {
+  [CONDITIONAL_ESTIMATE_KEY]: "concealed_wall_surface", concealed_wall_surface: "unsure", obstacles: "clear",
+});
+assert.equal(concealedPlan.kind, "COMPLETE");
+assert.deepEqual(concealedPlan.scenarios.map(({ tileCleanup }) => tileCleanup), [undefined, "high"]);
+assert(!canStartConditionalEstimate({ ...concealedWall, pricingMethod: "DERIVED_RESOLVED_SCOPE" }, "concealed_wall_surface", "stone"));
+
+const distanceQuestion = { ...question("concealed_route_feet", [
+  { ...option("short"), numberAtLeast: 1, numberAtMost: 20 },
+  { ...option("long", null, "PHOTO_REVIEW"), numberAtLeast: 20, numberAtLeastExclusive: true, numberAtMost: 50 },
+  { ...option("__unknown__", null, "PHOTO_REVIEW"), photosBlockBooking: true },
+], "NUMBER"), numberAllowsDecimal: false };
+assert.deepEqual(roughRouteDistanceBands(distanceQuestion).map(({ value }) => value), ["rough_distance_1_10", "rough_distance_11_20"]);
+const roughService = service("new-120v-outlet", [distanceQuestion]);
+const roughPlan = planConditionalEstimate(roughService, {
+  [CONDITIONAL_ESTIMATE_KEY]: distanceQuestion.key, [distanceQuestion.key]: "rough_distance_11_20",
+});
+assert.equal(roughPlan.kind, "COMPLETE");
+assert.deepEqual(roughPlan.scenarios.map(({ answers }) => answers[distanceQuestion.key]), ["11", "20"]);
+assert(!canStartConditionalEstimate(roughService, distanceQuestion.key, "rough_distance_21_35"));
+
+const fan = service("replace-bathroom-exhaust-fan", [
+  question("fan_housing_standard", [option("standard", "fan_access"), option("different", null, "PHOTO_REVIEW"), { ...unsure, photosBlockBooking: true }]),
+  question("fan_access", [option("normal")]),
+]);
+const fanPlan = planConditionalEstimate(fan, { [CONDITIONAL_ESTIMATE_KEY]: "fan_housing_standard",
+  fan_housing_standard: "unsure", fan_access: "normal" });
+assert.equal(fanPlan.kind, "COMPLETE");
+assert.deepEqual(fanPlan.scenarios.map(({ bathFanAdaptation }) => bathFanAdaptation), [undefined, true]);
+assert.equal(bathFanFitLaborHours([]), null);
+assert.equal(bathFanFitLaborHours(BATH_FAN_FIT_LABOR_KEYS.map((operationKey) => ({ operationKey, hoursPerUnit: 0.25 }))), 0.5);
+assert(hasUncertainAnswer({ fixture_height_limit: "cannot_confirm" }));
+assert(hasUncertainAnswer({ distance: "__unknown__" }));
+assert(!hasUncertainAnswer({ fixture_height: "over_14", material: "masonry" }));
+
+async function verifyFanFitEstimate() {
+  const settings = { crewHourRateCents: 20000, electricianHourRateCents: 18000, primaryMinimumCents: 30000,
+    roundingIncrementCents: 100, defaultPermitAdminCents: 0 };
+  const prepared = {
+    ...fan,
+    contractorId: "fixture", materialCostResolved: true, isPrimaryEligible: true,
+    pricingMethod: "LEGACY_PUBLISHED", basePrice: 40000, whileWeThereBasePrice: 35000,
+    estimatedMinutes: 90, requiresTechCount: 1,
+    questions: fan.questions.map((q) => ({ ...q, options: q.options.map((o) => ({
+      ...o, components: [], photoGroups: [], conditionalDisclaimers: [], requiredPhotoLabels: [],
+    })) })),
+  } as unknown as Parameters<typeof resolveRouteWithDerivedPricing>[1];
+  let decisions = BATH_FAN_FIT_LABOR_KEYS.map((operationKey) => ({ operationKey, hoursPerUnit: 0.25 }));
+  const db = {
+    contractor: { findUnique: async () => ({ pricingStrategy: "FLAT_RATE" }) },
+    contractorLaborOperationDecision: { findMany: async () => decisions },
+  } as unknown as PrismaClient;
+  const answers = { [CONDITIONAL_ESTIMATE_KEY]: "fan_housing_standard", fan_housing_standard: "unsure", fan_access: "normal" };
+  const estimate = await resolveRouteWithDerivedPricing(db, prepared, answers, true, settings);
+  assert.equal(estimate.status, "PRICED");
+  assert.equal(estimate.conditionalEstimate?.low.priceCents, 40000);
+  assert.equal(estimate.conditionalEstimate?.high.priceCents, 49000);
+  assert.equal(estimate.config.estimatedMinutes, 120);
+  decisions = [];
+  assert.equal((await resolveRouteWithDerivedPricing(db, prepared, answers, true, settings)).status, "REVIEW");
+}
+
 async function verifyTileEndpoints() {
   const settings = { crewHourRateCents: 20000, electricianHourRateCents: 18000, primaryMinimumCents: 100000,
     roundingIncrementCents: 100, defaultPermitAdminCents: 0 };
@@ -225,7 +320,7 @@ async function verifyTileEndpoints() {
   }
 }
 
-verifyTileEndpoints().then(() => {
+Promise.all([verifyTileEndpoints(), verifyFanFitEstimate()]).then(() => {
   console.log("Conditional estimates cover both priced outcomes and apply shared tile labor to dedicated outlets, Ethernet and coax.");
 }).catch((error) => {
   console.error(error);

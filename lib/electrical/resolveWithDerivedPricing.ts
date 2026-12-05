@@ -27,13 +27,14 @@ import { loadPilotEligibility } from "./pilotEligibility";
 import { SURFACE_DOOR_DETOUR_FEET, SURFACE_KEYS } from "../../prisma/_surfaceRouteModule";
 import { CEILING_FAN_FINISHED_KEYS } from "../../prisma/_ceilingFanFinishedRouteModule";
 import { calculateCircuitPackage, isCircuitPackageService } from "./circuitPackagePricing";
-import { fixtureHeightLaborMultiplier } from "../pricing";
+import { fixtureHeightLaborMultiplier, laborRateForService } from "../pricing";
 import { fanControlNeedsNewSwitchLeg, fanSwitchLegComponentKey } from "./ceilingFanControl";
 import { DOORWAY_DETOUR_FEET, measuredLegHasDoorway } from "./doorwayRouting";
 import { outletEndpointMaterialRole } from "./outletLoad";
 import { LEGACY_ETHERNET_FINISHED_COMPONENT } from "./lowVoltageDistance";
 import { planConditionalEstimate, requestsConditionalEstimate, type ConditionalEstimate } from "../conditionalEstimate";
-import { TILE_ENDPOINT_OPENINGS, TILE_OUTLET_OPENINGS, TILE_OUTLET_SURFACE, TILE_OUTLET_TASKS, requestsTileEndpointEstimate, tileOutletLaborHours } from "./tileOutletLabor";
+import { BATH_FAN_FIT_LABOR_KEYS, bathFanFitLaborHours } from "./bathFanFitEstimate";
+import { CONCEALED_TILE_OUTLET_SURFACE, TILE_ENDPOINT_OPENINGS, TILE_OUTLET_OPENINGS, TILE_OUTLET_SURFACE, TILE_OUTLET_TASKS, requestsTileEndpointEstimate, tileOutletLaborHours } from "./tileOutletLabor";
 
 type Resolved = ReturnType<typeof resolveRoute>;
 
@@ -113,7 +114,7 @@ export async function resolveRouteWithDerivedPricing(
   }
 
   const plan = conditional ? planConditionalEstimate(service, answers)
-    : { kind: "COMPLETE" as const, question: "Tile openings for the new outlet or jack", scenarios: [{ label: "", answers, tileCleanup: undefined }] };
+    : { kind: "COMPLETE" as const, question: "Tile openings for the new outlet or jack", scenarios: [{ label: "", answers, tileCleanup: undefined, bathFanAdaptation: undefined }] };
   const unavailable = { status: "INVALID", reason: "One or more outcomes could not be priced as part of this estimate." } as const;
   if (plan.kind !== "COMPLETE") return unavailable;
   const contractor = await db.contractor.findUnique({ where: { id: service.contractorId }, select: { pricingStrategy: true } });
@@ -124,13 +125,20 @@ export async function resolveRouteWithDerivedPricing(
     { ...scenario, label: [scenario.label, "Tile cutting with a longer cleanup"].filter(Boolean).join(" · "), tileCleanup: "high" as const },
   ]) : plan.scenarios;
   const tileEstimate = scenarios.some(({ tileCleanup }) => tileCleanup !== undefined);
-  const tileDecisions = tileEstimate ? await db.contractorLaborOperationDecision.findMany({
-    where: { contractorId: service.contractorId, trade: "electrical", operationKey: { in: TILE_OUTLET_TASKS.map(({ key }) => key) } },
+  const fanFitEstimate = scenarios.some(({ bathFanAdaptation }) => bathFanAdaptation);
+  const laborKeys = [
+    ...(tileEstimate ? TILE_OUTLET_TASKS.map(({ key }) => key) : []),
+    ...(fanFitEstimate ? BATH_FAN_FIT_LABOR_KEYS : []),
+  ];
+  const specialtyDecisions = laborKeys.length ? await db.contractorLaborOperationDecision.findMany({
+    where: { contractorId: service.contractorId, trade: "electrical", operationKey: { in: laborKeys } },
     select: { operationKey: true, hoursPerUnit: true },
     orderBy: { operationKey: "asc" },
   }) : [];
   const openings = Number(answers[endpointTile ? TILE_ENDPOINT_OPENINGS : TILE_OUTLET_OPENINGS] ?? "1");
-  const tileHours = tileEstimate ? tileOutletLaborHours(openings, tileDecisions) : null;
+  const tileHours = tileEstimate ? tileOutletLaborHours(openings, specialtyDecisions) : null;
+  const fanFitHours = fanFitEstimate ? bathFanFitLaborHours(specialtyDecisions) : null;
+  if (fanFitEstimate && fanFitHours === null) return resolveSingleRoutePrice(db, service, answers, isPrimary, settings);
   if (tileEstimate && !tileHours) {
     if (!endpointTile) return resolveSingleRoutePrice(db, service, answers, isPrimary, settings);
     return unavailable;
@@ -139,7 +147,8 @@ export async function resolveRouteWithDerivedPricing(
   const results = await Promise.all(scenarios.map(async (scenario) => ({
     label: scenario.label,
     verdict: await resolveSingleRoutePrice(db, service, scenario.answers, isPrimary, settings, conditional ? undefined : routeShape,
-      scenario.tileCleanup && tileHours ? tileHours[scenario.tileCleanup] : undefined),
+      scenario.tileCleanup && tileHours ? tileHours[scenario.tileCleanup]
+        : scenario.bathFanAdaptation ? fanFitHours ?? undefined : undefined),
   })));
   const priced = results.flatMap(({ label, verdict }) => verdict.status === "PRICED"
     ? [{ label, verdict }]
@@ -152,16 +161,17 @@ export async function resolveRouteWithDerivedPricing(
   const labelsAtPrice = (cents: number) => [...new Set(priced.filter(({ verdict }) => verdict.priceCents === cents).map(({ label }) => label))];
   return {
     ...high.verdict,
-    ...(tileEstimate ? { derivedBasisFingerprint: createHash("sha256").update(JSON.stringify({
-      route: high.verdict.derivedBasisFingerprint, openings, tileDecisions,
+    ...((tileEstimate || fanFitEstimate) ? { derivedBasisFingerprint: createHash("sha256").update(JSON.stringify({
+      route: high.verdict.derivedBasisFingerprint, openings, specialtyDecisions,
     })).digest("hex") } : {}),
     conditionalEstimate: {
-      question: tileEstimate && answers[TILE_OUTLET_SURFACE] === "tile" ? "Tile openings for the new outlet" : plan.question,
+      question: tileEstimate && (answers[TILE_OUTLET_SURFACE] === "tile" || answers[CONCEALED_TILE_OUTLET_SURFACE] === "tile") ? "Tile openings for the new outlet" : plan.question,
       low: { label: labelsAtPrice(low.verdict.priceCents).join(" / "), priceCents: low.verdict.priceCents },
       high: { label: labelsAtPrice(high.verdict.priceCents).join(" / "), priceCents: high.verdict.priceCents },
       disclosures: [...new Set([
         ...priced.flatMap(({ verdict }) => verdict.disclaimers ?? []),
-        ...(tileEstimate ? ["This range assumes tile over a hollow wall at the new outlet or jack. Solid masonry, specialty finishes, and tile repair or replacement are priced separately."] : []),
+        ...(fanFitEstimate ? ["This range covers reusing the existing duct with ordinary access. New ductwork, exterior vent work, ceiling repairs and structural changes are priced separately."] : []),
+        ...(tileEstimate ? ["Tile pricing covers the opening for the new outlet or jack in tile over a hollow wall. Additional access cuts through tile, solid masonry, specialty finishes, and tile repair or replacement are priced separately."] : []),
       ])],
     },
   };
@@ -190,7 +200,24 @@ async function resolveSingleRoutePrice(
     : service;
   const resolved = resolveRoute(resolutionService, answers, isPrimary, settings) as DerivedVerdict;
   const svc = resolutionService as any;
-  if (svc.pricingMethod !== "DERIVED_RESOLVED_SCOPE") return resolved;
+  if (svc.pricingMethod !== "DERIVED_RESOLVED_SCOPE") {
+    if (resolved.status !== "PRICED" || additionalLaborHours === undefined) return resolved;
+    const rate = laborRateForService(svc, settings);
+    const step = Math.max(settings.roundingIncrementCents, 1);
+    const priceCents = resolved.priceCents + Math.ceil(additionalLaborHours * rate / step) * step;
+    const minutes = elapsedMinutesFromCrewHours(additionalLaborHours, resolved.config.techCount ?? 1);
+    const estimatedMinutes = resolved.config.estimatedMinutes == null ? null : resolved.config.estimatedMinutes + minutes;
+    if (![priceCents, estimatedMinutes ?? 0].every((value) => Number.isSafeInteger(value) && value <= 2_147_483_647)) {
+      return { status: "INVALID", reason: "This labor allowance is outside the range we can estimate online." };
+    }
+    return {
+      ...resolved, priceCents,
+      config: {
+        ...resolved.config, estimatedMinutes,
+        fieldLaborHours: resolved.config.fieldLaborHours == null ? null : resolved.config.fieldLaborHours + additionalLaborHours,
+      },
+    };
+  }
 
   // Anything that is not the sentinel is a verdict the pure resolver reached on
   // its own — INVALID for a broken tree, REROUTE, PHOTO_REVIEW. Those are

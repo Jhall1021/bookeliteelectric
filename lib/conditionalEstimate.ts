@@ -1,8 +1,11 @@
+import { BATH_FAN_FIT_KEY, supportsBathFanFitEstimate } from "./electrical/bathFanFitEstimate";
+import { roughRouteDistanceBands } from "./roughRouteDistance";
 import { parseAccessSlot, PRIMARY_SLOT, type AccessBySlot } from "./accessSlots";
 import { selectNumericOption, type NumericQuestion, type RangeOption } from "./numericRouteRanges";
 import { replaySupplementalAnswerKeys } from "./guidedFlowRouteAnswers";
 import { legacyLowVoltageDistanceBand } from "./electrical/lowVoltageDistance";
-import { TILE_OUTLET_SURFACE, isTileOutletEstimateSurface } from "./electrical/tileOutletLabor";
+import { FIXTURE_HEIGHT_LIMIT_KEY, FIXTURE_HEIGHT_WITHIN_LIMIT, fixtureHeightScenarios } from "./electrical/fixtureHeightEstimate";
+import { TILE_OUTLET_SURFACE, isTileOutletSurfaceQuestion, isTileOutletEstimateSurface } from "./electrical/tileOutletLabor";
 
 export const CONDITIONAL_ESTIMATE_KEY = "conditional_estimate_question";
 
@@ -17,12 +20,13 @@ type Option = RangeOption & {
 type Question = NumericQuestion & { id: string; prompt: string; inputType: string; options: readonly Option[] };
 type Service<Q extends Question> = { slug: string; bookingType: string; pricingMethod?: string; questions: readonly Q[] };
 
-type Scenario = { label: string; overrides: Answers; tileCleanup?: "low" | "high" };
-type CompletedScenario = { label: string; answers: Answers; tileCleanup?: Scenario["tileCleanup"] };
+type Scenario = { label: string; overrides: Answers; tileCleanup?: "low" | "high"; bathFanAdaptation?: true };
+type CompletedScenario = { label: string; answers: Answers; tileCleanup?: Scenario["tileCleanup"]; bathFanAdaptation?: true };
 export type EstimateCondition = { label: string; priceCents: number };
 export type ConditionalEstimate = { question: string; low: EstimateCondition; high: EstimateCondition; disclosures: string[] };
 
 const MAX_SCENARIOS = 4;
+const MAX_COMBINED_SCENARIOS = 12;
 const UNKNOWN = /^(unsure|unknown|not_sure|dont_know|do_not_know|not_known)$/;
 const canContinueOrPrice = (option: Option) => option.routeAction === "CONTINUE"
   ? Boolean(option.nextQuestionId)
@@ -52,10 +56,15 @@ function walk<Q extends Question>(service: Service<Q>, answers: Answers, stopBef
     visited.add(question.id);
     const answer = answers[question.key];
     if (answer === undefined) return { kind: "QUESTION" as const, question, accessBySlot };
+    if (!stopBefore && answer.startsWith("rough_distance_")
+      && roughRouteDistanceBands(question).some((band) => band.value === answer)) {
+      return { kind: "UNKNOWN" as const, question };
+    }
     const option = selectedOption(question, answer);
     if (!option) break;
     if (!stopBefore && (UNKNOWN.test(answer)
-      || (question.key === TILE_OUTLET_SURFACE && scenariosFor(service, question, answer).length > 0))) return { kind: "UNKNOWN" as const, question };
+      || (isTileOutletSurfaceQuestion(question.key) && scenariosFor(service, question, answer).length > 0)
+      || (question.key === FIXTURE_HEIGHT_LIMIT_KEY && answer === FIXTURE_HEIGHT_WITHIN_LIMIT))) return { kind: "UNKNOWN" as const, question };
     if (!canContinueOrPrice(option)) break;
     consumedKeys.add(question.key);
     for (const key of replaySupplementalAnswerKeys(question)) consumedKeys.add(key);
@@ -69,16 +78,42 @@ function walk<Q extends Question>(service: Service<Q>, answers: Answers, stopBef
 }
 
 function scenariosFor<Q extends Question>(service: Service<Q>, question: Q, value: string): Scenario[] {
+  if (value?.startsWith("rough_distance_")) {
+    const band = roughRouteDistanceBands(question).find((distance) => distance.value === value);
+    if (!band) return [];
+    return [band.low, band.high].map((feet) => ({
+      label: `About ${feet} ${feet === 1 ? "foot" : "feet"}`,
+      overrides: { [question.key]: String(feet) },
+    }));
+  }
+  if (question.key === FIXTURE_HEIGHT_LIMIT_KEY && value === FIXTURE_HEIGHT_WITHIN_LIMIT) {
+    const height = service.questions.find(({ key }) => key === "fixture_height");
+    if (!height || !question.options.some((option) => option.value === value && option.routeAction === "REMOTE_QUOTE")) return [];
+    return fixtureHeightScenarios(height).map((option) => ({
+      label: option.label,
+      overrides: { fixture_height: option.value },
+    }));
+  }
   if (service.slug === "new-120v-outlet" && service.pricingMethod === "DERIVED_RESOLVED_SCOPE"
-    && question.key === TILE_OUTLET_SURFACE && isTileOutletEstimateSurface(value)
+    && isTileOutletSurfaceQuestion(question.key) && isTileOutletEstimateSurface(value)
+    && (question.key === TILE_OUTLET_SURFACE || value !== "other_finish")
     && question.options.some((option) => option.value === value && option.routeAction === "PHOTO_REVIEW")
     && offers(question, "drywall")) {
-    const overrides = { [TILE_OUTLET_SURFACE]: "drywall" };
+    const overrides = { [question.key]: "drywall" };
     return [
       value === "tile"
         ? { label: "Tile cutting with a shorter cleanup", overrides, tileCleanup: "low" }
         : { label: "A standard outlet opening can be cut", overrides },
       { label: value === "tile" ? "Tile cutting with a longer cleanup" : "The opening requires cutting tile", overrides, tileCleanup: "high" },
+    ];
+  }
+  if (supportsBathFanFitEstimate(service.slug) && question.key === BATH_FAN_FIT_KEY && UNKNOWN.test(value)
+    && question.options.some((option) => option.value === value && option.routeAction === "PHOTO_REVIEW")
+    && offers(question, "standard")) {
+    const overrides = { [question.key]: "standard" };
+    return [
+      { label: "The new fan fits the existing opening and duct connection", overrides },
+      { label: "The new fan needs a minor opening and duct connection adjustment", overrides, bathFanAdaptation: true },
     ];
   }
   const unknown = question.options.find((option) => option.value === value);
@@ -162,18 +197,19 @@ export function planConditionalEstimate<Q extends Question>(service: Service<Q>,
     if (result.kind === "UNKNOWN") {
       const branches = scenariosFor(service, result.question, routeAnswers[result.question.key]);
       const pending = scenarios.length - index - 1;
-      if (!branches.length || completed.length + pending + branches.length > MAX_SCENARIOS) return { kind: "UNAVAILABLE" };
+      if (!branches.length || completed.length + pending + branches.length > MAX_COMBINED_SCENARIOS) return { kind: "UNAVAILABLE" };
       scenarios.push(...branches.map((branch) => ({
         label: `${scenario.label} ${branch.label}`,
         overrides: { ...scenario.overrides, ...branch.overrides },
         tileCleanup: branch.tileCleanup ?? scenario.tileCleanup,
+        bathFanAdaptation: branch.bathFanAdaptation ?? scenario.bathFanAdaptation,
       })));
       continue;
     }
     if (result.kind !== "COMPLETE") return { kind: "UNAVAILABLE" };
     // Keep the measurement and supplements for this path only. Otherwise a
     // doorway measured for the finished route can leak into the open route.
-    completed.push({ label: scenario.label, tileCleanup: scenario.tileCleanup, answers: Object.fromEntries(
+    completed.push({ label: scenario.label, tileCleanup: scenario.tileCleanup, bathFanAdaptation: scenario.bathFanAdaptation, answers: Object.fromEntries(
       Object.entries(routeAnswers).filter(([answerKey]) => result.consumedKeys.has(answerKey)),
     ) });
   }

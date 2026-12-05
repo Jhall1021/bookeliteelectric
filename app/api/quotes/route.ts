@@ -1,4 +1,6 @@
 import { resolveRouteWithDerivedPricing } from "@/lib/electrical/resolveWithDerivedPricing";
+import { roughRouteDistanceBands } from "@/lib/roughRouteDistance";
+import { hasUncertainAnswer } from "@/lib/uncertainAnswerReview";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getOrCreateSessionId } from "@/lib/session";
@@ -56,7 +58,7 @@ export async function POST(req: Request) {
     console.warn(`[quotes] client sent floorPriceCents for ${serviceId} — ignored.`);
   }
 
-  if (!serviceId || !Array.isArray(photos) || photos.length === 0) {
+  if (!serviceId || !Array.isArray(photos)) {
     return NextResponse.json({ error: "Missing serviceId or photos" }, { status: 400 });
   }
   if (!name || !email) {
@@ -92,6 +94,21 @@ export async function POST(req: Request) {
     existingCount === 0,
     settings
   );
+  const scopeAnswers = answersSnapshot && typeof answersSnapshot === "object" && !Array.isArray(answersSnapshot)
+    ? answersSnapshot as Record<string, unknown> : {};
+  const recognizedAnswers = Object.fromEntries(service.questions.flatMap((question) => {
+    const value = scopeAnswers[question.key];
+    if (typeof value !== "string") return [];
+    return question.options.some((option) => option.value === value)
+      || roughRouteDistanceBands(question).some((band) => band.value === value) ? [[question.key, value]] : [];
+  }));
+  const consumedAnswers = resolved.status === "REVIEW" && resolved.consumed
+    ? Object.fromEntries(resolved.consumed.map(({ key, value }) => [key, value])) : recognizedAnswers;
+  const photoOptionalReview = resolved.status === "REVIEW" && (resolved.photoLabels.length === 0 || hasUncertainAnswer(consumedAnswers));
+  const unpricedUncertainty = resolved.status === "INVALID" && hasUncertainAnswer(recognizedAnswers);
+  if (photos.length === 0 && !photoOptionalReview && !unpricedUncertainty) {
+    return NextResponse.json({ error: "Add the requested photos before submitting this quote" }, { status: 400 });
+  }
   const derivedFloor =
     resolved.status === "REVIEW" ? resolved.floorPriceCents : null;
 
