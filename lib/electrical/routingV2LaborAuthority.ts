@@ -8,6 +8,8 @@
  * that boundary executable so a completed labor wizard cannot be mistaken for
  * a completed route-pricing configuration.
  */
+import { QUAD_OUTLET_COMPONENT, QUAD_OUTLET_OPERATIONS } from "./quadOutlet";
+
 export type RoutingV2LaborAuthority = {
   componentKey: string;
   kind: "EXACT_ATOMIC_OPERATION" | "COMPOSITE_RECIPE_REQUIRED";
@@ -40,6 +42,7 @@ const composite = (
 });
 
 export const ROUTING_V2_LABOR_AUTHORITY: readonly RoutingV2LaborAuthority[] = [
+  composite(QUAD_OUTLET_COMPONENT, QUAD_OUTLET_OPERATIONS.map(({ key }) => key), "The conversion uses one box and two receptacle terminations in the existing location.", true),
   composite("ELEC_ROUTE_SURFACE_MOUNTED", ["ELEC_SURFACE_RACEWAY_SETUP"], "The surface-route runtime consumes the authored whole-route atomic recipe rather than copying this component to one operation.", true),
   composite("ELEC_ROUTE_GARAGE_EMT", ["ELEC_SURFACE_RACEWAY_SETUP", "ELEC_INSTALL_EMT_RACEWAY", "ELEC_INSTALL_EMT_COUPLING", "ELEC_INSTALL_EMT_CONNECTOR", "ELEC_INSTALL_EMT_ONE_HOLE_STRAP", "ELEC_BEND_EMT_90", "ELEC_PULL_POWER_CONDUCTORS"], "The garage-only adapter derives conduit footage, 10-foot-stick couplings, two connectors, code-spacing supports and three conductor runs from one measured route.", true),
   composite("GARAGE_EMT_ROUTE_FT", ["ELEC_INSTALL_EMT_RACEWAY", "ELEC_PULL_POWER_CONDUCTORS"], "The garage-only adapter keeps raceway feet and three conductor-feet explicit.", true),

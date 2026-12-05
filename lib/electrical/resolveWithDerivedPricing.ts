@@ -34,6 +34,7 @@ import { outletEndpointMaterialRole } from "./outletLoad";
 import { LEGACY_ETHERNET_FINISHED_COMPONENT } from "./lowVoltageDistance";
 import { planConditionalEstimate, requestsConditionalEstimate, type ConditionalEstimate } from "../conditionalEstimate";
 import { BATH_FAN_FIT_LABOR_KEYS, bathFanFitLaborHours } from "./bathFanFitEstimate";
+import { QUAD_OUTLET_SLUG } from "./quadOutlet";
 import { CONCEALED_TILE_OUTLET_SURFACE, TILE_ENDPOINT_OPENINGS, TILE_OUTLET_OPENINGS, TILE_OUTLET_SURFACE, TILE_OUTLET_TASKS, requestsTileEndpointEstimate, tileOutletLaborHours } from "./tileOutletLabor";
 
 type Resolved = ReturnType<typeof resolveRoute>;
@@ -135,7 +136,7 @@ export async function resolveRouteWithDerivedPricing(
     select: { operationKey: true, hoursPerUnit: true },
     orderBy: { operationKey: "asc" },
   }) : [];
-  const openings = Number(answers[endpointTile ? TILE_ENDPOINT_OPENINGS : TILE_OUTLET_OPENINGS] ?? "1");
+  const openings = service.slug === QUAD_OUTLET_SLUG ? 1 : Number(answers[endpointTile ? TILE_ENDPOINT_OPENINGS : TILE_OUTLET_OPENINGS] ?? "1");
   const tileHours = tileEstimate ? tileOutletLaborHours(openings, specialtyDecisions) : null;
   const fanFitHours = fanFitEstimate ? bathFanFitLaborHours(specialtyDecisions) : null;
   if (fanFitEstimate && fanFitHours === null) return resolveSingleRoutePrice(db, service, answers, isPrimary, settings);
@@ -171,7 +172,9 @@ export async function resolveRouteWithDerivedPricing(
       disclosures: [...new Set([
         ...priced.flatMap(({ verdict }) => verdict.disclaimers ?? []),
         ...(fanFitEstimate ? ["This range covers reusing the existing duct with ordinary access. New ductwork, exterior vent work, ceiling repairs and structural changes are priced separately."] : []),
-        ...(tileEstimate ? ["Tile pricing covers the opening for the new outlet or jack in tile over a hollow wall. Additional access cuts through tile, solid masonry, specialty finishes, and tile repair or replacement are priced separately."] : []),
+        ...(tileEstimate && service.slug === QUAD_OUTLET_SLUG
+          ? ["The tile price covers enlarging one opening in tile over a hollow wall. Tile repair or replacement is separate."]
+          : tileEstimate ? ["Tile pricing covers the opening for the new outlet or jack in tile over a hollow wall. Additional access cuts through tile, solid masonry, specialty finishes, and tile repair or replacement are priced separately."] : []),
       ])],
     },
   };

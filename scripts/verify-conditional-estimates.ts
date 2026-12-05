@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { RangeOption } from "../lib/numericRouteRanges";
+import { QUAD_OUTLET_CONDITION, QUAD_OUTLET_SLUG, QUAD_OUTLET_WALL } from "../lib/electrical/quadOutlet";
 import { BATH_FAN_FIT_LABOR_KEYS, bathFanFitLaborHours } from "../lib/electrical/bathFanFitEstimate";
 import { FIXTURE_HEIGHT_LIMIT_KEY, FIXTURE_HEIGHT_WITHIN_LIMIT, questionsWithFixtureHeightEstimate } from "../lib/electrical/fixtureHeightEstimate";
 import { roughRouteDistanceBands } from "../lib/roughRouteDistance";
@@ -26,6 +27,21 @@ const question = (key: string, options: ReturnType<typeof option>[], inputType =
   ({ id: key, key, prompt: key, inputType, options, numberMin: 1, numberMax: 50 });
 const distance = (key: string) => question(key, [option("__number__")], "NUMBER");
 const service = (slug: string, questions: ReturnType<typeof question>[]) => ({ slug, bookingType: "ADJUSTED", questions });
+
+const quad = {
+  ...service(QUAD_OUTLET_SLUG, [
+    question(QUAD_OUTLET_CONDITION, [option("standard", QUAD_OUTLET_WALL)]),
+    question(QUAD_OUTLET_WALL, [option("drywall"), option("tile", null, "PHOTO_REVIEW"), unsure]),
+  ]),
+  pricingMethod: "DERIVED_RESOLVED_SCOPE",
+};
+const quadAnswers = { [QUAD_OUTLET_CONDITION]: "standard", [CONDITIONAL_ESTIMATE_KEY]: QUAD_OUTLET_WALL };
+for (const [surface, cleanup] of [["unsure", undefined], ["tile", "low"]] as const) {
+  const plan = planConditionalEstimate(quad, { ...quadAnswers, [QUAD_OUTLET_WALL]: surface });
+  assert.equal(plan.kind, "COMPLETE");
+  assert.deepEqual(plan.scenarios.map((scenario) => [scenario.answers[QUAD_OUTLET_WALL], scenario.tileCleanup]),
+    [["drywall", cleanup], ["drywall", "high"]]);
+}
 
 const outlet = service("new-120v-outlet", [
   question("below_above_access", [option("has_access", "outlet_accessible_side"), option("no_access", "outlet_install_method")]),

@@ -55,6 +55,11 @@ export const SERVICE_IMAGES: Record<string, { src: string; alt: string; aspectRa
     alt: "Warm LED under-cabinet lighting illuminating a kitchen countertop and backsplash",
     aspectRatio: "16/9",
   },
+  "upgrade-duplex-to-quad-outlet": {
+    src: "/images/service-quad-outlet.webp",
+    alt: "White quad outlet with four sockets in one wall plate",
+    aspectRatio: "4/3",
+  },
   "new-120v-outlet": {
     src: "/images/service-new-outlet.jpg",
     alt: "A clean white duplex outlet freshly installed on a bedroom wall next to a nightstand",

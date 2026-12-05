@@ -6,6 +6,9 @@
  * workstream already shipped once is not repeated here.
  */
 import type { PrismaClient } from "@prisma/client";
+import { evaluateLaborRecipe } from "../laborOperations";
+import { QUAD_OUTLET_COMPONENT, QUAD_OUTLET_OPERATIONS, QUAD_OUTLET_RECIPE } from "./quadOutlet";
+import { loadQuadOutletTakeoff } from "./loadQuadOutletTakeoff";
 import { loadSurfaceTakeoff } from "./loadSurfaceTakeoff";
 import { SURFACE_RACEWAY_SYSTEM_KEY, POLICY_KEYS } from "./surfaceSystemConfiguration";
 import {
@@ -34,6 +37,7 @@ import {
   FAN_SWITCH_LEG_OPERATION_KEYS,
 } from "./ceilingFanControl";
 
+const usesQuadOutletLabor = (componentKeys: string[]) => componentKeys.includes(QUAD_OUTLET_COMPONENT);
 const usesAtomicSurfaceLabor = (componentKeys: string[]) => componentKeys.includes("ELEC_ROUTE_SURFACE_MOUNTED");
 const usesGarageEmtLabor = (componentKeys: string[]) => componentKeys.includes("ELEC_ROUTE_GARAGE_EMT");
 const usesBackToBackLabor = (componentKeys: string[]) => componentKeys.includes("ELEC_ROUTE_BACK_TO_BACK");
@@ -80,6 +84,14 @@ function atomicLaborEvaluation(
   takeoff: MaterialTakeoff,
   basis: DerivedPricingBasis,
 ) {
+  if (usesQuadOutletLabor(componentKeys)) {
+    const facts = {};
+    const evaluation = evaluateLaborRecipe(QUAD_OUTLET_RECIPE, facts,
+      Object.fromEntries((basis.operationLabor ?? []).map(({ operationKey, hoursPerUnit }) => [operationKey, hoursPerUnit])));
+    return evaluation.kind === "READY"
+      ? { ...evaluation, facts }
+      : { kind: "LABOR_INCOMPLETE" as const, evaluation, facts };
+  }
   if (usesAtomicSurfaceLabor(componentKeys)) {
     const endpoint = surfaceRouteEndpoint(components);
     return withFanSupplementalLabor(evaluateSurfaceRouteAtomicLabor({
@@ -206,6 +218,7 @@ export async function loadDerivedPricingBasis(
   // A component with NO contractor row is unestablished labor, not absent from
   // the basis: approving a scope has to cover the fact that it was unset.
   const routingV2Labor = usesRoutingV2Labor(componentKeys);
+  const atomicQuadOutletLabor = usesQuadOutletLabor(componentKeys);
   const atomicSurfaceLabor = usesAtomicSurfaceLabor(componentKeys);
   const atomicGarageEmtLabor = usesGarageEmtLabor(componentKeys);
   const atomicBackToBackLabor = usesBackToBackLabor(componentKeys);
@@ -223,6 +236,7 @@ export async function loadDerivedPricingBasis(
   // Collect the union so one service approval covers all of its configured
   // recipes and changing any route's labor makes that approval stale.
   const operationKeys = [...new Set([
+    ...(atomicQuadOutletLabor ? QUAD_OUTLET_OPERATIONS.map(({ key }) => key) : []),
     ...(surfaceEndpoint ? surfaceRouteOperationKeys(surfaceEndpoint) : []),
     ...(atomicGarageEmtLabor ? garageEmtOperationKeys() : []),
     ...(backToBackEndpoint ? backToBackOperationKeys(backToBackEndpoint) : []),
@@ -238,7 +252,7 @@ export async function loadDerivedPricingBasis(
     componentKey: c.key,
     addFieldLaborHours: laborById.has(c.id) ? (laborById.get(c.id) as number | null) : null,
   }));
-  const usesAtomicOperationLabor = atomicSurfaceLabor || atomicGarageEmtLabor || atomicBackToBackLabor || atomicAccessibleLabor || atomicBaseboardLabor || atomicDrywallLabor;
+  const usesAtomicOperationLabor = atomicQuadOutletLabor || atomicSurfaceLabor || atomicGarageEmtLabor || atomicBackToBackLabor || atomicAccessibleLabor || atomicBaseboardLabor || atomicDrywallLabor;
   const ownOperationLabor = usesAtomicOperationLabor ? await db.contractorLaborOperationDecision.findMany({
     where: { contractorId, trade: "electrical", operationKey: { in: operationKeys } },
     select: { operationKey: true, hoursPerUnit: true },
@@ -398,7 +412,9 @@ export async function loadAndPriceDerivedScope(
   const { contractorId, serviceId } = args;
   const componentKeys = args.components.map((c) => c.key);
 
-  const takeoff = usesGarageEmtLabor(componentKeys)
+  const takeoff = usesQuadOutletLabor(componentKeys)
+    ? await loadQuadOutletTakeoff(db, contractorId, args.components)
+    : usesGarageEmtLabor(componentKeys)
     ? await loadGarageEmtTakeoff(db, contractorId, args.components)
     : usesConcealedTakeoff(componentKeys)
     ? await loadConcealedRouteTakeoff(db, contractorId, args.components, {
@@ -477,7 +493,9 @@ export async function proposeDerivedScope(
   args: Parameters<typeof loadAndPriceDerivedScope>[1],
 ): Promise<{ proposal: DerivedScopeResult; basisFingerprint: string }> {
   const componentKeys = args.components.map((c) => c.key);
-  const takeoff = usesGarageEmtLabor(componentKeys)
+  const takeoff = usesQuadOutletLabor(componentKeys)
+    ? await loadQuadOutletTakeoff(db, args.contractorId, args.components)
+    : usesGarageEmtLabor(componentKeys)
     ? await loadGarageEmtTakeoff(db, args.contractorId, args.components)
     : usesConcealedTakeoff(componentKeys)
     ? await loadConcealedRouteTakeoff(db, args.contractorId, args.components, {

@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
+import { QUAD_OUTLET_MATERIALS, QUAD_OUTLET_SLUG } from "./quadOutlet";
 import { SURFACE_ROLES } from "./surfaceRacewayTakeoff";
 import { POLICY_KEYS, SURFACE_RACEWAY_SYSTEM_KEY } from "./surfaceSystemConfiguration";
 
@@ -35,7 +36,7 @@ export async function loadDynamicMaterialUsage(
 ): Promise<Map<string, DynamicMaterialUsingService[]>> {
   const [services, conductorPolicy, system] = await Promise.all([
     db.service.findMany({
-      where: { contractorId, slug: { in: [...SURFACE_SERVICE_SLUGS] } },
+      where: { contractorId, slug: { in: [...SURFACE_SERVICE_SLUGS, QUAD_OUTLET_SLUG] } },
       select: { id: true, name: true, slug: true },
     }),
     db.contractorPolicyValue.findUnique({
@@ -63,6 +64,10 @@ export async function loadDynamicMaterialUsage(
   };
 
   for (const service of services) {
+    if (service.slug === QUAD_OUTLET_SLUG) {
+      for (const { key } of QUAD_OUTLET_MATERIALS) add(key, service);
+      continue;
+    }
     for (const role of COMMON_SURFACE_ROLES) add(role, service);
     add(service.slug === "surface-mounted-fixture-box" ? SURFACE_ROLES.fixtureBox : SURFACE_ROLES.deviceBox, service);
     if (service.slug === "bidet-smart-toilet-outlet") add("GFCI_INTERIOR", service);

@@ -2,6 +2,8 @@ import { SURFACE_KEYS } from "../../prisma/_surfaceRouteModule";
 import { FINISHED_KEYS } from "../../prisma/_finishedWallModule";
 import { CEILING_FAN_FINISHED_KEYS } from "../../prisma/_ceilingFanFinishedRouteModule";
 
+import { QUAD_OUTLET_CONDITION, QUAD_OUTLET_SLUG, QUAD_OUTLET_WALL } from "./quadOutlet";
+
 export type RoutePricingReviewScenario = {
   serviceSlug: string;
   label: string;
@@ -32,6 +34,12 @@ export const NEW_OUTLET_REVIEW_ANSWERS: Record<string, string> = {
 };
 
 const scenarios: Record<string, RoutePricingReviewScenario> = {
+  [QUAD_OUTLET_SLUG]: {
+    serviceSlug: QUAD_OUTLET_SLUG,
+    label: "Existing duplex to quad outlet in drywall",
+    scope: "One existing duplex outlet converted to four sockets in the same location, using the existing wiring.",
+    answers: { [QUAD_OUTLET_CONDITION]: "standard", [QUAD_OUTLET_WALL]: "drywall" },
+  },
   "new-120v-outlet": {
     serviceSlug: "new-120v-outlet",
     label: `${NEW_OUTLET_REVIEW_ROUTE.feet}-foot same-wall surface route`,
