@@ -39,6 +39,7 @@ export function questionsWithFixtureHeightEstimate<Q extends HeightQuestion>(que
   };
   return [...questions.map((question) => question === height ? {
     ...question,
+    helpText: "Choose the closest height. If you don’t know it, we’ll ask one quick question to see whether we can estimate the price.",
     options: question.options.flatMap((option) => option === remote ? [
       { ...remote, label: "Over 14 feet" },
       { ...remote, id: `${remote.id}-check-limit`, value: "check_height_limit", label: "I don’t know", routeAction: "CONTINUE", nextQuestionId: limitId,
