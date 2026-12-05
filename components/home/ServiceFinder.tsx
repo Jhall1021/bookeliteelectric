@@ -416,12 +416,19 @@ export default function ServiceFinder({
         </div>
       )}
       {prominentBrowse && result?.kind !== "emergency" && (
-        <Link
-          href={`${base}/services`}
-          className="mt-5 flex min-h-14 w-full items-center justify-center rounded-pill bg-accent px-6 py-3.5 text-center text-lg font-semibold text-accent-ink shadow-card transition hover:bg-accent-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
-        >
-          Browse &amp; Book Services
-        </Link>
+        <div className="mt-3">
+          <div className={`flex items-center gap-3 text-sm font-medium ${dark ? "text-muted-soft" : "text-muted"}`}>
+            <span aria-hidden="true" className="h-px flex-1 bg-current opacity-25" />
+            <span>Or</span>
+            <span aria-hidden="true" className="h-px flex-1 bg-current opacity-25" />
+          </div>
+          <Link
+            href={`${base}/services`}
+            className="mt-3 flex min-h-14 w-full items-center justify-center rounded-pill bg-accent px-6 py-3.5 text-center text-lg font-semibold text-accent-ink shadow-card transition hover:bg-accent-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
+          >
+            Browse &amp; Book Services
+          </Link>
+        </div>
       )}
     </div>
   );
