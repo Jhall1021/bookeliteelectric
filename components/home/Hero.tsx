@@ -162,16 +162,10 @@ function SplitHero({ base, ladder, differentiators }: HeroProps) {
           )}
 
           <div className="mt-6">
-            <ServiceFinder tone="dark" />
+            <ServiceFinder tone="dark" prominentBrowse />
           </div>
 
-          <div className="mt-6 flex max-w-[30rem] flex-wrap gap-3">
-            <Link
-              href={`${base}/services`}
-              className="ray-accent rounded-pill bg-accent px-7 py-3.5 text-base font-semibold text-accent-ink transition hover:bg-accent-hover"
-            >
-              {copy.primaryCta}
-            </Link>
+          <div className="mt-3 flex max-w-[30rem]">
             <Link
               href={`${base}/troubleshooting`}
               className="rounded-pill border border-accent-ink/30 px-7 py-3.5 text-base font-semibold text-accent-ink transition hover:bg-accent-ink/10"
@@ -210,17 +204,11 @@ function CenteredHero({ base, ladder, differentiators }: HeroProps) {
             a stack, so it gets the width and the position the headline would
             otherwise keep to itself — and no container, because a panel would
             make it look like an aside again. */}
-        <div className="mx-auto mt-9 max-w-xl">
-          <ServiceFinder tone="light" />
+        <div className="mx-auto mt-9 max-w-[30rem]">
+          <ServiceFinder prominentBrowse />
         </div>
 
-        <div className="mt-7 flex flex-wrap justify-center gap-3">
-          <Link
-            href={`${base}/services`}
-            className="rounded-pill bg-accent px-7 py-3.5 text-base font-semibold text-accent-ink transition hover:bg-accent-hover"
-          >
-            {copy.primaryCta}
-          </Link>
+        <div className="mt-3 flex justify-center">
           <Link
             href={`${base}/troubleshooting`}
             className="rounded-pill border border-line px-7 py-3.5 text-base font-semibold text-ink transition hover:border-accent hover:text-accent"
@@ -287,12 +275,8 @@ function BannerHero({ base, ladder, differentiators }: HeroProps) {
       <div className="mx-auto max-w-6xl px-6 py-12">
         <div className="grid gap-10 md:grid-cols-[minmax(0,1fr)_20rem] md:items-start">
           <div>
-            <ServiceFinder tone="light" />
-            <div className="mt-6 flex flex-wrap gap-3">
-              <Link href={`${base}/services`}
-                    className="rounded-pill bg-accent px-7 py-3.5 text-base font-semibold text-accent-ink transition hover:bg-accent-hover">
-                {copy.primaryCta}
-              </Link>
+            <ServiceFinder prominentBrowse />
+            <div className="mt-3 flex">
               <Link href={`${base}/troubleshooting`}
                     className="rounded-pill border border-line px-7 py-3.5 text-base font-semibold text-ink transition hover:border-accent hover:text-accent">
                 I Don&rsquo;t Know What&rsquo;s Wrong
