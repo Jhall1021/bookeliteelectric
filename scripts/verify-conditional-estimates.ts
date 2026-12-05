@@ -160,6 +160,23 @@ assert.deepEqual(heightPlan.scenarios.map(({ answers }) => answers.fixture_heigh
 assert.equal(planConditionalEstimate(heightService, { ...heightAnswers, fixture_height: "under_10" }).kind, "UNAVAILABLE");
 assert.equal(planConditionalEstimate(heightService, { ...heightAnswers, [FIXTURE_HEIGHT_LIMIT_KEY]: "cannot_confirm" }).kind, "UNAVAILABLE");
 
+for (const [key, accepted] of [["garage_emt_route_obstacles", "clear"], ["garage_finished_route_confirm", "accept"]]) {
+  const garage = service("garage-door-opener-outlet", questionsWithFixtureHeightEstimate([
+    { ...height, options: height.options.map((o) => ({ ...o, nextQuestionId: o.nextQuestionId ? key : null })) },
+    realQuestion(question(key, [
+      { ...option(accepted, null, "PHOTO_REVIEW"), photosBlockBooking: false },
+      { ...option("review_first", null, "PHOTO_REVIEW"), photosBlockBooking: true },
+    ])),
+  ]));
+  const clearAnswers = { ...heightAnswers, [key]: accepted };
+  const clearGarage = planConditionalEstimate(garage, clearAnswers);
+  assert.equal(clearGarage.kind, "COMPLETE");
+  assert.deepEqual(clearGarage.scenarios.map(({ answers }) => answers.fixture_height), ["under_10", "11_12", "13_14"]);
+  assert(clearGarage.scenarios.every(({ answers }) => answers[key] === accepted));
+  assert.equal(planConditionalEstimate(garage, { ...clearAnswers, [key]: "review_first" }).kind, "UNAVAILABLE");
+  assert.equal(planConditionalEstimate({ ...garage, slug: "another-service" }, clearAnswers).kind, "UNAVAILABLE");
+}
+
 const concealedWall = service("new-120v-outlet", [
   question("concealed_wall_surface", [option("drywall", "obstacles"), option("tile", null, "PHOTO_REVIEW"), option("stone", null, "PHOTO_REVIEW"), unsure]),
   question("obstacles", [option("clear")]),
