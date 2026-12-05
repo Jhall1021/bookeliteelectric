@@ -80,26 +80,14 @@ export async function POST(req: Request) {
 
   // ---- 2. Has someone asked this before? -------------------------------
   //
-  // CROSS-TENANT TODAY — ADR-008. This key is globally unique, so contractor
-  // B's customer can hit contractor A's cached match. Pass four re-keys it on
-  // (contractorId, normalizedText).
-  //
-  // What is holding the line in the meantime is the `flat.find` below, and it
-  // is holding it by accident: Service.slug is globally unique, so a slug
-  // cached by another contractor is never found in this contractor's catalog
-  // and the cache degrades to asking the model. That protection disappears
-  // the moment slugs become per-contractor — which is why ADR-008 says
-  // ServiceQuery must be re-keyed BEFORE, or with, that change.
-  // ADR-008: this contractor's cache, not a platform-wide one. The lookup was
-  // keyed on the phrase alone, so a match cached by one contractor answered
-  // for every contractor — for a slug that may not even exist in their
-  // catalog.
+  // Reuse confident, tenant-scoped model matches. Re-evaluate keyword
+  // guesses so changes to the fallback take effect for repeated searches.
   const cached = await withSite(site, (db) =>
     db.serviceQuery.findUnique({
       where: { contractorId_normalizedText: { contractorId: site.contractorId, normalizedText: normalized } },
     })
   );
-  if (cached?.matchedServiceSlug) {
+  if (cached?.source === "model" && cached.matchedServiceSlug && (cached.confidence ?? 0) >= 0.7) {
     const svc = flat.find((s) => s.slug === cached.matchedServiceSlug);
     // Only trust the cache if the service still exists and is active — a
     // retired service shouldn't be suggested forever because it was popular.
@@ -126,9 +114,14 @@ export async function POST(req: Request) {
   let source: "model" | "fallback" = "model";
   let usage = { inputTokens: 0, outputTokens: 0 };
   try {
-    const out = await classify(raw, flat);
-    result = out.result;
-    usage = { inputTokens: out.inputTokens, outputTokens: out.outputTokens };
+    if (!process.env.ANTHROPIC_API_KEY) {
+      source = "fallback";
+      result = keywordFallback(raw, flat);
+    } else {
+      const out = await classify(raw, flat);
+      result = out.result;
+      usage = { inputTokens: out.inputTokens, outputTokens: out.outputTokens };
+    }
   } catch (err) {
     source = "fallback";
     // Degrade rather than fail. The customer gets a worse suggestion, or the

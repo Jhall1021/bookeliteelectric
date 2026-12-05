@@ -212,23 +212,6 @@ export function normalize(text: string): string {
     .slice(0, 200);
 }
 
-/**
- * The last resort: match against service names when the model isn't available.
- *
- * Crude on purpose — it exists so an API outage degrades the feature to
- * something mediocre rather than to an error message. The customer never
- * learns anything went wrong; they just get a slightly worse suggestion, or
- * the browse link they'd have used anyway.
- */
-/**
- * Words that appear in service names and tell you nothing.
- *
- * "remove and replace tv" matched "Remove and Replace Existing Microwave"
- * because two of its three words are in half the catalog. The word that
- * identified the job was the one carrying no weight at all.
- *
- * A match has to share something DISTINCTIVE, not something structural.
- */
 const GENERIC_WORDS = new Set([
   "remove", "replace", "replacement", "install", "installation", "installed",
   "new", "existing", "and", "the", "a", "an", "my", "our", "your", "with",
@@ -237,63 +220,117 @@ const GENERIC_WORDS = new Set([
   "like", "can", "you", "we", "is", "are", "it", "that", "this", "have",
 ]);
 
-/** Everything meaningful in a string, however short. */
-function contentWords(text: string): Set<string> {
-  return new Set(
-    normalize(text)
-      .split(" ")
-      // Length 2, not 4. "tv" and "ev" are the most identifying words a
-      // customer can type, and a length filter threw both away — which is
-      // how "remove and replace tv" ended up at a microwave.
-      .filter((w) => w.length >= 2 && !GENERIC_WORDS.has(w))
-  );
+const REPLACEMENT = /\b(?:replace|swap|change|old|existing|worn)\b/;
+const NEW_LOCATION = /\b(?:add|new|another|install|put in|no existing|where there isn t one)\b/;
+const OUTLET = /\b(?:outlet|receptacle|socket)s?\b/;
+const QUAD_OUTLET = /\b(?:quad|two gang|double gang)\b|\b(?:four|4)\s+(?:plugs?|sockets?|outlets?)\b/;
+const EXISTING_DUPLEX = /\b(?:existing|duplex|two (?:plugs?|sockets?)|2 (?:plugs?|sockets?))\b/;
+const POWER_LOSS = /\b(?:stopped working|not working|doesn t work|won t work|no power|dead|keeps? tripping)\b/;
+
+type SearchIntent = { slugs: string[]; question?: string };
+const suggest = (...slugs: string[]): SearchIntent => ({ slugs });
+const clarify = (question: string, ...slugs: string[]): SearchIntent => ({ slugs, question });
+
+function electricalIntent(query: string): SearchIntent | undefined {
+  if (OUTLET.test(query) && POWER_LOSS.test(query)) return suggest("electrical-troubleshooting");
+  if (/\b(?:duplex|quad|outlets?|receptacles?|sockets?)\b/.test(query)
+    && (QUAD_OUTLET.test(query) || (/\b(?:four|4)\b/.test(query) && EXISTING_DUPLEX.test(query)))
+    && (EXISTING_DUPLEX.test(query) || /\b(?:convert|upgrade|quad|two gang|double gang)\b/.test(query))) {
+    if (/\bnew (?:location|spot)\b/.test(query)) return suggest();
+    if (/\b(?:separate|different (?:locations|rooms))\b/.test(query)) {
+      return clarify("Do you want four sockets at the existing outlet, or separate new outlets?", "upgrade-duplex-to-quad-outlet", "new-120v-outlet");
+    }
+    return suggest("upgrade-duplex-to-quad-outlet");
+  }
+  if (/\b(?:ethernet|rj ?45|cat ?[56]e?|wired internet|network jack)\b/.test(query)) return suggest("new-ethernet-line");
+  if (/\b(?:coax(?:ial)?|cable jack)\b/.test(query)
+    || (/\bcable tv\b/.test(query) && /\b(?:line|jack|outlet|wiring)\b/.test(query))) return suggest("new-coax-line");
+  if (/\b(?:ev (?:charger|charging)|electric (?:car|vehicle) charger|charger for (?:my |an )?electric (?:car|vehicle)|level 2 charger)\b/.test(query)) {
+    return suggest("level-2-ev-charger");
+  }
+  if (/\b(?:garage door opener)\b/.test(query) && OUTLET.test(query)) return suggest("garage-door-opener-outlet-ev", "garage-door-opener-outlet");
+  if (/\b(?:freezer|fridge|refrigerator)\b/.test(query) && (OUTLET.test(query) || /\bcircuit\b/.test(query))) {
+    return suggest("freezer-fridge-dedicated-circuit", "dedicated-120v-circuit-outlet");
+  }
+  if (/\b(?:dryer|range|stove)\b/.test(query) && /\b(?:circuit|220v|240v)\b/.test(query) && /\b(?:new|run|add)\b/.test(query)) {
+    return suggest("new-240v-appliance-circuit");
+  }
+  if (OUTLET.test(query) && REPLACEMENT.test(query) && /\b(?:dryer|range|stove)\b/.test(query)) {
+    return suggest(/\bdryer\b/.test(query) ? "dryer-receptacle-replacement" : "range-receptacle-replacement");
+  }
+  if (/\b(?:dedicated (?:circuit|outlet)|own (?:circuit|breaker)|separate (?:circuit|breaker))\b/.test(query)) {
+    return suggest("dedicated-120v-circuit-outlet");
+  }
+  if (OUTLET.test(query)) {
+    if (/\busb(?: c)?\b/.test(query)) return suggest("usb-outlet-upgrade");
+    if (/\b(?:gfci|gfi|test and reset)\b/.test(query) && REPLACEMENT.test(query)) return suggest("replace-gfci-outlet");
+    if (/\b(?:outside|outdoor|exterior|weatherproof)\b/.test(query) && NEW_LOCATION.test(query)) return suggest("exterior-gfci-standard");
+    if (/\b(?:replace|swap|change)\b/.test(query) || (REPLACEMENT.test(query) && !NEW_LOCATION.test(query))) return suggest("replace-standard-outlet");
+    if (/\bgarage\b/.test(query)) return clarify("What will you plug into the outlet?", "garage-door-opener-outlet", "new-120v-outlet", "new-240v-appliance-circuit");
+    if (NEW_LOCATION.test(query) || /\b(?:lamp|phone charger)\b/.test(query)) return suggest("new-120v-outlet");
+    return clarify("Is this a new outlet or a replacement in the same spot?", "new-120v-outlet", "replace-standard-outlet");
+  }
+  if (/\b(?:bathroom|bath)\b/.test(query) && /\b(?:fan|vent)\b/.test(query)) {
+    return suggest(/\b(?:light|combo)\b/.test(query) ? "replace-bathroom-exhaust-fan-with-light" : "replace-bathroom-exhaust-fan");
+  }
+  if (/\b(?:ceiling fan|fan)\b/.test(query) && /\b(?:light|fixture)\b/.test(query) && REPLACEMENT.test(query)) {
+    return suggest("fan-replacing-light");
+  }
+  if (/\bceiling fan\b/.test(query)) {
+    if (REPLACEMENT.test(query)) return suggest("replace-ceiling-fan");
+    if (NEW_LOCATION.test(query)) return suggest("new-ceiling-fan");
+    return clarify("Is there a ceiling fan there already?", "new-ceiling-fan", "replace-ceiling-fan");
+  }
+  if (/\b(?:pendant|ceiling light|light fixture|hang a light|add a light|light over|light above)\b/.test(query)
+    && !/\b(?:outdoor|outside|exterior|recessed|sconce|chandelier|floodlight)\b/.test(query)) {
+    if (REPLACEMENT.test(query)) return suggest("replace-interior-light-fixture");
+    if (NEW_LOCATION.test(query)) return suggest("new-ceiling-light");
+    return clarify("Is there already a light fixture in that spot?", "replace-interior-light-fixture", "new-ceiling-light");
+  }
+  if (/\b(?:tv|television)\b/.test(query) && /\b(?:mount|wall|hang|replace)\b/.test(query)) {
+    if (/\b(?:existing mount|same mount|already mounted)\b/.test(query)) return suggest("tv-install-existing-location");
+    return clarify("Do you already have a TV mounted in that spot?", "tv-installation", "tv-install-existing-location");
+  }
+  if (/\bmicrowave\b/.test(query) && REPLACEMENT.test(query)) {
+    return suggest("otr-microwave-install");
+  }
 }
 
-/**
- * The last resort: match against service names when the model isn't available.
- *
- * Crude on purpose — it exists so an API outage degrades the feature to
- * something mediocre rather than to an error. But mediocre has to mean
- * "no suggestion", never "confidently the wrong one": sending someone to
- * a $340 microwave job when they asked about a television is worse than
- * showing them the service list.
- */
-export function keywordFallback(
-  text: string,
-  services: { slug: string; name: string; categorySlug: string }[]
-): MatchResult {
-  const asked = contentWords(text);
-  if (asked.size === 0) return { kind: "unsure", message: "" };
-
-  let best: { svc: (typeof services)[0]; overlap: number; score: number } | null = null;
-  for (const svc of services) {
-    const nameWords = contentWords(svc.name);
-    if (nameWords.size === 0) continue;
-    const shared = [...nameWords].filter((w) => asked.has(w));
-    if (shared.length === 0) continue;
-    // Scored against the DISTINCTIVE words in the name, so a long name full
-    // of filler isn't penalised and a short one isn't flattered.
-    const score = shared.length / nameWords.size;
-    if (!best || score > best.score) best = { svc, overlap: shared.length, score };
+function matchFallbackJob(label: string, services: Candidate[]): MatchItem {
+  const query = normalize(label);
+  const intent = electricalIntent(query);
+  if (intent) {
+    const available = intent.slugs.filter((slug) => services.some((service) => service.slug === slug));
+    if (intent.question && available.length < 2) return { kind: "unsure", label };
+    return parseItem({
+      label,
+      slug: intent.question ? null : available[0],
+      candidates: intent.question ? available : null,
+      clarify: intent.question,
+      confidence: 0.65,
+    }, services, label);
   }
 
-  // Nothing distinctive in common means no answer. This is the check that
-  // was missing: "remove and replace tv" shares no content word with any
-  // service name, so it should have returned unsure from the start.
-  if (!best || best.overlap === 0 || best.score < 0.5) {
-    return { kind: "unsure", message: "" };
-  }
+  const words = (value: string) => new Set(normalize(value).split(" ").filter((word) =>
+    word.length >= 2 && !GENERIC_WORDS.has(word)));
+  const asked = words(query);
+  const matches = services.flatMap((service) => {
+    const name = words(service.name);
+    const overlap = [...name].filter((word) => asked.has(word)).length;
+    if (overlap < 2 && query !== normalize(service.name)) return [];
+    return [{ slug: service.slug, score: overlap / name.size }];
+  }).sort((a, b) => b.score - a.score);
+  const [best, second] = matches;
+  const slug = best && best.score >= 0.5 && (!second || best.score > second.score) ? best.slug : null;
+  return parseItem({ label, slug, confidence: 0.55 }, services, label);
+}
 
-  return {
-    kind: "suggestion",
-    serviceSlug: best.svc.slug,
-    categorySlug: best.svc.categorySlug,
-    serviceName: best.svc.name,
-    // Capped low on purpose. Without the model this is word overlap, not
-    // understanding, and the UI shows "this might be" below 0.7.
-    confidence: Math.min(best.score, 0.6),
-    reason: "",
-  };
+export function keywordFallback(text: string, services: Candidate[]): MatchResult {
+  const parts = text.replace(/\bremove and replace\b/gi, "replace").split(
+    /\s*;\s*|(?:,\s*|\s+and\s+(?:also\s+)?)(?=(?:(?:add|install|replace|mount|run|hardwire|swap|fix|hang|service)|(?:an? )?new)\b)/i,
+  ).map((part) => part.trim()).filter(Boolean);
+  if (parts.length > MAX_INTENTS) return tooManyJobs(parts.length);
+  return collapseItems(parts.map((part) => matchFallbackJob(part, services)));
 }
 
 /**
@@ -362,7 +399,11 @@ first that applies:
    "light over my island" is a pendant, which is a standard light fixture.
    "outlet stopped working" is troubleshooting, not replacement.
 
-   When they say what they're plugging in, that decides it. A fridge, freezer,
+   Changing an existing two-socket outlet into four sockets in the same spot
+   is a quad outlet conversion when offered. Count of separate outlet locations
+   is a different request. A dead outlet calls for troubleshooting.
+
+   When they ask for a new outlet, what they'll plug in helps decide. A fridge, freezer,
    air conditioner, microwave, space heater or shop equipment needs its own
    circuit — that's the dedicated circuit service, not the standard outlet.
    An outlet for a lamp or a TV is the standard one.
@@ -527,16 +568,7 @@ export function parseResponse(raw: string, services: CatalogService[]): MatchRes
 
   // A punch list. Reported even though items is empty, so the customer is
   // told what happened rather than shown a shrug.
-  if (distinct !== undefined && distinct > MAX_INTENTS) {
-    return {
-      kind: "too_many",
-      count: distinct,
-      message:
-        `That's ${distinct} separate jobs — more than this box handles well. ` +
-        `The full list is easier for a job like that, and everything you pick ` +
-        `goes onto the same visit.`,
-    };
-  }
+  if (distinct !== undefined && distinct > MAX_INTENTS) return tooManyJobs(distinct);
 
   // Older single-object shape.
   const rawItems: RawItem[] = Array.isArray(parsed.items)
@@ -547,6 +579,14 @@ export function parseResponse(raw: string, services: CatalogService[]): MatchRes
     .slice(0, MAX_INTENTS)
     .map((it, i) => parseItem(it, services, `Part ${i + 1}`));
 
+  return collapseItems(items);
+}
+
+function tooManyJobs(count: number): MatchResult {
+  return { kind: "too_many", count, message: `That's ${count} separate jobs. Pick them from the full service list to group them into one visit.` };
+}
+
+function collapseItems(items: MatchItem[]): MatchResult {
   if (items.length === 0) return { kind: "unsure", message: "" };
   if (items.length === 1) return asSingle(items[0]);
 
