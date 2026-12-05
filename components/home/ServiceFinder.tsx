@@ -48,7 +48,13 @@ type Result =
  * "browse everything instead" sits next to every answer including the
  * confident ones.
  */
-export default function ServiceFinder({ tone = "light" }: { tone?: "light" | "dark" }) {
+export default function ServiceFinder({
+  tone = "light",
+  prominentBrowse = false,
+}: {
+  tone?: "light" | "dark";
+  prominentBrowse?: boolean;
+}) {
   // Storefront navigation must carry the site slug. These were root paths,
   // working only because the legacy Elite redirects catch them — the whole
   // client-side navigation layer was masked by those redirects.
@@ -131,15 +137,17 @@ export default function ServiceFinder({ tone = "light" }: { tone?: "light" | "da
         </button>
       </div>
 
-      <p className={`mt-2 text-xs ${dark ? "text-slate-light" : "text-slate"}`}>
-        or{" "}
-        <Link
-          href={`${base}/services`}
-          className={dark ? "text-white underline hover:text-white/80" : "text-electric hover:underline"}
-        >
-          browse all our services
-        </Link>
-      </p>
+      {!prominentBrowse && (
+        <p className={`mt-2 text-xs ${dark ? "text-slate-light" : "text-slate"}`}>
+          or{" "}
+          <Link
+            href={`${base}/services`}
+            className={dark ? "text-white underline hover:text-white/80" : "text-electric hover:underline"}
+          >
+            browse all our services
+          </Link>
+        </p>
+      )}
 
       {result?.kind === "emergency" && (
         /* Deliberately the loudest thing on the page, and deliberately has no
@@ -372,12 +380,14 @@ export default function ServiceFinder({ tone = "light" }: { tone?: "light" | "da
            the list itself, and pretending otherwise wastes their time. */
         <div className="mt-4 rounded-card border border-cardline bg-warmwhite p-5">
           <p className="text-sm text-navy">{result.message}</p>
-          <Link
-            href={`${base}/services`}
-            className="mt-3 inline-block rounded-pill bg-electric px-6 py-2.5 text-sm font-semibold text-white hover:bg-electric-hover"
-          >
-            Browse all services
-          </Link>
+          {!prominentBrowse && (
+            <Link
+              href={`${base}/services`}
+              className="mt-3 inline-block rounded-pill bg-electric px-6 py-2.5 text-sm font-semibold text-white hover:bg-electric-hover"
+            >
+              Browse all services
+            </Link>
+          )}
         </div>
       )}
 
@@ -395,13 +405,23 @@ export default function ServiceFinder({ tone = "light" }: { tone?: "light" | "da
             We couldn&rsquo;t pin that down to one service — have a look through the list
             and it should be in there.
           </p>
-          <Link
-            href={`${base}/services`}
-            className="mt-3 inline-block rounded-pill bg-electric px-6 py-2.5 text-sm font-semibold text-white hover:bg-electric-hover"
-          >
-            Browse all services
-          </Link>
+          {!prominentBrowse && (
+            <Link
+              href={`${base}/services`}
+              className="mt-3 inline-block rounded-pill bg-electric px-6 py-2.5 text-sm font-semibold text-white hover:bg-electric-hover"
+            >
+              Browse all services
+            </Link>
+          )}
         </div>
+      )}
+      {prominentBrowse && result?.kind !== "emergency" && (
+        <Link
+          href={`${base}/services`}
+          className="mt-5 flex min-h-14 w-full items-center justify-center rounded-pill bg-accent px-6 py-3.5 text-center text-lg font-semibold text-accent-ink shadow-card transition hover:bg-accent-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
+        >
+          Browse &amp; Book Services
+        </Link>
       )}
     </div>
   );
